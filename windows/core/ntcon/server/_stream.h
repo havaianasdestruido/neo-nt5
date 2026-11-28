@@ -277,6 +277,11 @@ Note:
     WORD Attributes;
     PWCHAR lpString;
     PWCHAR lpAllocatedString;
+    WCHAR BsStackBuffer[LOCAL_BUFFER_SIZE];
+    PWCHAR pBsStack;
+    PWCHAR pBsTop;
+    PWCHAR lpBsScanned;
+    ULONG BsStackCapacity;
     BOOL fUnprocessed = ((ScreenInfo->OutputMode & ENABLE_PROCESSED_OUTPUT) == 0);
 #ifdef WWSB_FE
     CHAR LocalBufferA[LOCAL_BUFFER_SIZE];
@@ -289,6 +294,10 @@ Note:
     BufferSize = *NumBytes;
     *NumBytes = 0;
     TempNumSpaces = 0;
+    pBsStack = BsStackBuffer;
+    pBsTop = BsStackBuffer;
+    lpBsScanned = lpBufferBackupLimit;
+    BsStackCapacity = LOCAL_BUFFER_SIZE;
 
     lpAllocatedString = NULL;
     if (dwFlags & WC_FALSIFY_UNICODE) {
@@ -541,42 +550,45 @@ EndWhile:
                     CursorPosition.X-=1;
                 }
                 else {
-                    PWCHAR pBuffer;
-                    WCHAR TmpBuffer[LOCAL_BUFFER_SIZE];
-                    PWCHAR Tmp,Tmp2;
                     WCHAR LastChar;
-                    ULONG i;
 
-                    if (lpBuffer-lpBufferBackupLimit > LOCAL_BUFFER_SIZE) {
-                        pBuffer = (PWCHAR)ConsoleHeapAlloc(MAKE_TAG( TMP_TAG ),(ULONG)(lpBuffer-lpBufferBackupLimit) * sizeof(WCHAR));
-                        if (pBuffer == NULL) {
-                            Status = STATUS_NO_MEMORY;
-                            goto ExitWriteChars;
-                        }
-                    } else {
-                        pBuffer = TmpBuffer;
-                    }
-
-                    for (i=0,Tmp2=pBuffer,Tmp=lpBufferBackupLimit;
-                         i<(ULONG)(lpBuffer-lpBufferBackupLimit);
-                         i++,Tmp++) {
-                        if (*Tmp == UNICODE_BACKSPACE) {
-                            if (Tmp2 > pBuffer) {
-                                Tmp2--;
+                    while (lpBsScanned < lpBuffer) {
+                        if (*lpBsScanned == UNICODE_BACKSPACE) {
+                            if (pBsTop > pBsStack) {
+                                pBsTop--;
                             }
                         } else {
-                            ASSERT(Tmp2 >= pBuffer);
-                            *Tmp2++ = *Tmp;
-                        }
+                            ASSERT(pBsTop >= pBsStack);
+                            if ((ULONG)(pBsTop - pBsStack) == BsStackCapacity) {
+                                ULONG NewCapacity;
+                                PWCHAR pNewStack;
 
+                                if (BsStackCapacity > ((ULONG)(~0UL) / (2 * sizeof(WCHAR)))) {
+                                    Status = STATUS_NO_MEMORY;
+                                    goto ExitWriteChars;
+                                }
+                                NewCapacity = BsStackCapacity * 2;
+                                pNewStack = (PWCHAR)ConsoleHeapAlloc(MAKE_TAG( TMP_TAG ),NewCapacity * sizeof(WCHAR));
+                                if (pNewStack == NULL) {
+                                    Status = STATUS_NO_MEMORY;
+                                    goto ExitWriteChars;
+                                }
+                                RtlCopyMemory(pNewStack,pBsStack,BsStackCapacity * sizeof(WCHAR));
+                                if (pBsStack != BsStackBuffer) {
+                                    ConsoleHeapFree(pBsStack);
+                                }
+                                pBsTop = pNewStack + BsStackCapacity;
+                                pBsStack = pNewStack;
+                                BsStackCapacity = NewCapacity;
+                            }
+                            *pBsTop++ = *lpBsScanned;
+                        }
+                        lpBsScanned++;
                     }
-                    if (Tmp2 == pBuffer) {
+                    if (pBsTop == pBsStack) {
                         LastChar = (WCHAR)' ';
                     } else {
-                        LastChar = *(Tmp2-1);
-                    }
-                    if (pBuffer != TmpBuffer) {
-                        ConsoleHeapFree(pBuffer);
+                        LastChar = *(pBsTop-1);
                     }
 
                     if (LastChar == UNICODE_TAB) {
@@ -799,6 +811,9 @@ EndWhile:
     Status = STATUS_SUCCESS;
 
 ExitWriteChars:
+    if (pBsStack != BsStackBuffer) {
+        ConsoleHeapFree(pBsStack);
+    }
     if (lpAllocatedString) {
         ConsoleHeapFree(lpAllocatedString);
     }
