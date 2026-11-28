@@ -95,6 +95,13 @@ FLAGSTRINGS SourceFlags[] = {
     { 0,                        NULL },
 };
 
+#define DIRDB_HASH_SIZE     4096
+#define FILEDB_HASH_SIZE    65536
+
+static PDIRREC *AllDirsTail = &AllDirs;
+static PDIRREC DirDBHashBuckets[DIRDB_HASH_SIZE];
+static PFILEREC FileDBHashBuckets[FILEDB_HASH_SIZE];
+
 //
 // Function prototypes
 //
@@ -104,6 +111,91 @@ FreeFileDB(PFILEREC *FileDB);
 
 VOID
 PrintFlags(FILE *pf, ULONG Flags, FLAGSTRINGS *pfs);
+
+
+//+---------------------------------------------------------------------------
+//
+//  Function:   HashBuildName
+//
+//  Synopsis:   Computes a 32-bit FNV-1a hash over a normalized name string.
+//
+//----------------------------------------------------------------------------
+
+static ULONG
+HashBuildName(LPSTR psz)
+{
+    ULONG Hash = 2166136261UL;
+
+    while (*psz != '\0') {
+        Hash ^= (UCHAR)*psz++;
+        Hash *= 16777619UL;
+    }
+    return(Hash);
+}
+
+
+static VOID
+LinkDirDB(PDIRREC DirDB)
+{
+    PDIRREC *ppBucket;
+
+    DirDB->Next = NULL;
+    DirDB->PrevNext = AllDirsTail;
+    *AllDirsTail = DirDB;
+    AllDirsTail = &DirDB->Next;
+
+    ppBucket = &DirDBHashBuckets[DirDB->NameHash & (DIRDB_HASH_SIZE - 1)];
+    while (*ppBucket != NULL) {
+        ppBucket = &(*ppBucket)->HashNext;
+    }
+    DirDB->HashNext = NULL;
+    DirDB->HashPrevNext = ppBucket;
+    *ppBucket = DirDB;
+}
+
+
+static VOID
+LinkFileDB(PDIRREC DirDB, PFILEREC FileDB)
+{
+    ULONG Bucket;
+    PFILEREC *ppBucket;
+
+    FileDB->Dir = DirDB;
+    FileDB->Next = NULL;
+    *DirDB->FilesTail = FileDB;
+    DirDB->FilesTail = &FileDB->Next;
+
+    Bucket = ((DirDB->NameHash * 16777619UL) ^ HashBuildName(FileDB->Name)) &
+             (FILEDB_HASH_SIZE - 1);
+    ppBucket = &FileDBHashBuckets[Bucket];
+    while (*ppBucket != NULL) {
+        ppBucket = &(*ppBucket)->HashNext;
+    }
+    FileDB->HashNext = NULL;
+    FileDB->HashPrevNext = ppBucket;
+    *ppBucket = FileDB;
+}
+
+
+static PFILEREC
+FindFileDBEntry(PDIRREC DirDB, LPSTR FileName, USHORT sum)
+{
+    ULONG Bucket;
+    PFILEREC FileDB;
+
+    Bucket = ((DirDB->NameHash * 16777619UL) ^ HashBuildName(FileName)) &
+             (FILEDB_HASH_SIZE - 1);
+    for (FileDB = FileDBHashBuckets[Bucket];
+         FileDB != NULL;
+         FileDB = FileDB->HashNext) {
+        if (FileDB->Dir == DirDB &&
+            sum == FileDB->CheckSum &&
+            strcmp(FileName, FileDB->Name) == 0) {
+            return(FileDB);
+        }
+    }
+    return(NULL);
+}
 
 
 //+---------------------------------------------------------------------------
@@ -459,7 +551,16 @@ FreeFileDB(FILEREC **ppfr)
         while (pfr->IncludeFiles) {
             FreeIncludeDB(&pfr->IncludeFiles);
         }
+        if (pfr->HashPrevNext != NULL) {
+            *pfr->HashPrevNext = pfr->HashNext;
+            if (pfr->HashNext != NULL) {
+                pfr->HashNext->HashPrevNext = pfr->HashPrevNext;
+            }
+        }
         pfrNext = pfr->Next;
+        if (pfrNext == NULL && pfr->Dir != NULL) {
+            pfr->Dir->FilesTail = ppfr;
+        }
         SigCheck(pfr->Sig = 0);
         FreeMem(ppfr, MT_FILEDB);
         *ppfr = pfrNext;
@@ -486,7 +587,19 @@ FreeDirDB(DIRREC **ppdr)
         while (pdr->Files) {
             FreeFileDB(&pdr->Files);
         }
+        if (pdr->HashPrevNext != NULL) {
+            *pdr->HashPrevNext = pdr->HashNext;
+            if (pdr->HashNext != NULL) {
+                pdr->HashNext->HashPrevNext = pdr->HashPrevNext;
+            }
+        }
         pdrNext = pdr->Next;
+        if (pdrNext != NULL) {
+            pdrNext->PrevNext = ppdr;
+        }
+        else {
+            AllDirsTail = ppdr;
+        }
         SigCheck(pdr->Sig = 0);
         FreeMem(ppdr, MT_DIRDB);
         *ppdr = pdrNext;
@@ -535,30 +648,29 @@ LookupDirDB(
     LPSTR DirName
     )
 {
-    PDIRREC *DirDBNext = &AllDirs;
     PDIRREC DirDB;
+    ULONG NameHash;
     USHORT sum;
 
     AssertPathString(DirName);
     sum = CheckSum(DirName);
-    while (DirDB = *DirDBNext) {
-        if (sum == DirDB->CheckSum && strcmp(DirName, DirDB->Name) == 0) {
+    NameHash = HashBuildName(DirName);
+    for (DirDB = DirDBHashBuckets[NameHash & (DIRDB_HASH_SIZE - 1)];
+         DirDB != NULL;
+         DirDB = DirDB->HashNext) {
+        if (NameHash == DirDB->NameHash &&
+            sum == DirDB->CheckSum &&
+            strcmp(DirName, DirDB->Name) == 0) {
 
             if (DirDB->FindCount == 0 && fForce) {
-                FreeDirDB(DirDBNext);
+                PDIRREC *DirDBPrevNext = DirDB->PrevNext;
+                FreeDirDB(DirDBPrevNext);
                 return(NULL);
             }
             DirDB->FindCount++;
 
-            // Move to head of list to make next lookup faster
-
-            // *DirDBNext = DirDB->Next;
-            // DirDB->Next = AllDirs;
-            // AllDirs = DirDB;
-
             return(DirDB);
         }
-        DirDBNext = &DirDB->Next;
     }
     return(NULL);
 }
@@ -587,9 +699,7 @@ LoadDirDB(
     LPSTR DirName
     )
 {
-    UINT i;
-    PDIRREC DirDB, *DirDBNext;
-    LPSTR s;
+    PDIRREC DirDB;
 
     AssertPathString(DirName);
     if (DirDB = LookupDirDB(DirName)) {
@@ -600,11 +710,6 @@ LoadDirDB(
         return( NULL );
     }
 
-    DirDBNext = &AllDirs;
-    while (DirDB = *DirDBNext) {
-        DirDBNext = &DirDB->Next;
-    }
-
     AllDirsModified = TRUE;
 
     AllocMem(sizeof(DIRREC) + strlen(DirName), &DirDB, MT_DIRDB);
@@ -613,14 +718,16 @@ LoadDirDB(
 
     DirDB->DirFlags = DIRDB_NEW;
     DirDB->FindCount = 1;
+    DirDB->FilesTail = &DirDB->Files;
     CopyString(DirDB->Name, DirName, TRUE);
     DirDB->CheckSum = CheckSum(DirDB->Name);
+    DirDB->NameHash = HashBuildName(DirDB->Name);
 
     if (DEBUG_1) {
         BuildMsgRaw("LoadDirDB creating %s\n", DirDB->Name);
     }
 
-    *DirDBNext = DirDB;
+    LinkDirDB(DirDB);
     return( DirDB );
 }
 
@@ -881,7 +988,7 @@ LookupFileDB(
     LPSTR FileName
     )
 {
-    PFILEREC FileDB, *FileDBNext;
+    PFILEREC FileDB;
     USHORT sum;
 
     AssertPathString(FileName);
@@ -889,15 +996,12 @@ LookupFileDB(
     if (DEBUG_4) {
         BuildMsgRaw("LookupFileDB(%s, %s) - ", DirDB->Name, FileName);
     }
-    FileDBNext = &DirDB->Files;
-    while (FileDB = *FileDBNext) {
-        if (sum == FileDB->CheckSum && strcmp(FileName, FileDB->Name) == 0) {
-            if (DEBUG_4) {
-                BuildMsgRaw("success\n");
-            }
-            return(FileDB);
+    FileDB = FindFileDBEntry(DirDB, FileName, sum);
+    if (FileDB != NULL) {
+        if (DEBUG_4) {
+            BuildMsgRaw("success\n");
         }
-        FileDBNext = &FileDB->Next;
+        return(FileDB);
     }
 
     if (DEBUG_4) {
@@ -1046,8 +1150,9 @@ InsertFileDB(
     USHORT Attr,
     ULONG  FileFlags)
 {
-    PFILEREC FileDB, *FileDBNext;
+    PFILEREC FileDB;
     LPSTR pszCommentToEOL = NULL;
+    USHORT sum;
 
     AssertPathString(FileName);
     if (Attr & FILE_ATTRIBUTE_DIRECTORY) {
@@ -1072,17 +1177,13 @@ InsertFileDB(
         pszCommentToEOL = pfd->pszCommentToEOL;
     }
 
-    FileDBNext = &DirDB->Files;
-
-    while ((FileDB = *FileDBNext) != NULL) {
-        FileDBNext = &(*FileDBNext)->Next;
-        if (strcmp(FileName, FileDB->Name) == 0) {
-            BuildError(
-                "%s: ignoring second instance of %s\n",
-                DirDB->Name,
-                FileName);
-            return(NULL);
-        }
+    sum = CheckSum(FileName);
+    if (FindFileDBEntry(DirDB, FileName, sum) != NULL) {
+        BuildError(
+            "%s: ignoring second instance of %s\n",
+            DirDB->Name,
+            FileName);
+        return(NULL);
     }
 
     AllocMem(sizeof(FILEREC) + strlen(FileName), &FileDB, MT_FILEDB);
@@ -1102,7 +1203,7 @@ InsertFileDB(
     if ((FileFlags & FILEDB_FILE_MISSING) == 0) {
         AllDirsModified = TRUE;
     }
-    *FileDBNext = FileDB;
+    LinkFileDB(DirDB, FileDB);
     return(FileDB);
 }
 
@@ -1793,8 +1894,8 @@ SaveMasterDB(VOID)
 void
 LoadMasterDB( void )
 {
-    PDIRREC DirDB, *DirDBNext;
-    PFILEREC FileDB, *FileDBNext;
+    PDIRREC DirDB;
+    PFILEREC FileDB;
     PINCLUDEREC IncludeDB, *IncludeDBNext;
     FILE *fh;
     LPSTR s;
@@ -1803,7 +1904,7 @@ LoadMasterDB( void )
     UINT Version;
     LPSTR pszerr = NULL;
 
-    AllDirs = NULL;
+    FreeAllDirs();
     AllDirsModified = FALSE;
     AllDirsInitialized = FALSE;
 
@@ -1812,8 +1913,7 @@ LoadMasterDB( void )
     }
     BuildMsg("Loading %s...", DbMasterName);
 
-    DirDBNext = &AllDirs;
-    FileDBNext = NULL;
+    DirDB = NULL;
     IncludeDBNext = NULL;
 
     while ((s = ReadLine(fh)) != NULL) {
@@ -1847,21 +1947,17 @@ LoadMasterDB( void )
                 pszerr = "Directory error";
                 break;
             }
-            *DirDBNext = DirDB;
-            DirDBNext = &DirDB->Next;
-            FileDBNext = &DirDB->Files;
+            LinkDirDB(DirDB);
             IncludeDBNext = NULL;
         }
         else
-        if (ch == 'F' && FileDBNext != NULL) {
+        if (ch == 'F' && DirDB != NULL) {
             FileDB = LoadMasterFileDB(s);
             if (FileDB == NULL) {
                 pszerr = "File error";
                 break;
             }
-            *FileDBNext = FileDB;
-            FileDBNext = &FileDB->Next;
-            FileDB->Dir = DirDB;
+            LinkFileDB(DirDB, FileDB);
             IncludeDBNext = &FileDB->IncludeFiles;
         }
         else
@@ -1944,8 +2040,10 @@ LoadMasterDirDB(
     SigCheck(DirDB->Sig = SIG_DIRREC);
 
     DirDB->DirFlags = DirFlags & DIRDB_DBPRESERVE;
+    DirDB->FilesTail = &DirDB->Files;
     CopyString(DirDB->Name, DirName, TRUE);
     DirDB->CheckSum = CheckSum(DirDB->Name);
+    DirDB->NameHash = HashBuildName(DirDB->Name);
     return( DirDB );
 }
 
