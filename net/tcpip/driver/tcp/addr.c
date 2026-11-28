@@ -376,6 +376,15 @@ FindAddrObjWithPort(ushort Port)
 {
     uint i;                        // Index variable.
     AddrObj *CurrentAO;            // Current AddrObj being examined.
+    ushort HostPort = net_short(Port);
+
+    // Non-zero ports are only assigned to TCP and UDP address objects,
+    // which always mark PortBitmapTcp/PortBitmapUdp under AddrObjTableLock.
+    if (Port != 0 &&
+        !RtlCheckBit(&PortBitmapTcp, HostPort) &&
+        !RtlCheckBit(&PortBitmapUdp, HostPort)) {
+        return NULL;
+    }
 
     for (i = 0; i < AddrObjTableSize; i++) {
         CurrentAO = AddrObjTable[i];
@@ -387,6 +396,11 @@ FindAddrObjWithPort(ushort Port)
             else
                 CurrentAO = CurrentAO->ao_next;
         }
+    }
+
+    if (Port != 0) {
+        RtlClearBit(&PortBitmapTcp, HostPort);
+        RtlClearBit(&PortBitmapUdp, HostPort);
     }
 
     return NULL;
@@ -823,6 +837,18 @@ FindAnyAddrObj(ushort Port, uchar Protocol)
 {
     uint i;                        // Index variable.
     AddrObj *CurrentAO;            // Current AddrObj being examined.
+    PRTL_BITMAP PortBitmap = NULL;
+    ushort HostPort = net_short(Port);
+
+    if (Protocol == PROTOCOL_TCP) {
+        PortBitmap = &PortBitmapTcp;
+    } else if (Protocol == PROTOCOL_UDP) {
+        PortBitmap = &PortBitmapUdp;
+    }
+
+    if (PortBitmap != NULL && !RtlCheckBit(PortBitmap, HostPort)) {
+        return NULL;
+    }
 
     for (i = 0; i < AddrObjTableSize; i++) {
         CurrentAO = AddrObjTable[i];
@@ -834,6 +860,10 @@ FindAnyAddrObj(ushort Port, uchar Protocol)
             else
                 CurrentAO = CurrentAO->ao_next;
         }
+    }
+
+    if (PortBitmap != NULL) {
+        RtlClearBit(PortBitmap, HostPort);
     }
 
     return NULL;
