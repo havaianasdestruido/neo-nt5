@@ -109,6 +109,8 @@ typedef enum _PARSE_STATE
 // flag is set, which indicates we had to allocate a buffer and copy the header
 // due to multiple occurences of the header or a continuation line.
 //
+#define UL_MAX_HEADER_BUFFER_LENGTH     0x1fffffffUL
+
 typedef struct _UL_HTTP_HEADER
 {
     PUCHAR      pHeader;
@@ -118,6 +120,7 @@ typedef struct _UL_HTTP_HEADER
     ULONG       OurBuffer:1;
     ULONG       Valid:1;
     ULONG       Encoded:1;
+    ULONG       BufferLength:29;
 
 } UL_HTTP_HEADER, *PUL_HTTP_HEADER;
 

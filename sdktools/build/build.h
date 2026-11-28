@@ -213,6 +213,8 @@ extern FILEDESC FileDesc[];
 typedef struct _FILEREC {
     SigCheck(ULONG Sig;)
     struct _FILEREC *Next;
+    struct _FILEREC *HashNext;
+    struct _FILEREC **HashPrevNext;
     struct _DIRREC *Dir;
     INCLUDEREC *IncludeFiles;       // static list describes original arcs
     INCLUDEREC *IncludeFilesTree;   // dynamic list -- cycles are collapsed
@@ -313,8 +315,12 @@ typedef struct _DIRSUP {
 typedef struct _DIRREC {
     SigCheck(ULONG Sig;)
     struct _DIRREC *Next;
+    struct _DIRREC **PrevNext;
+    struct _DIRREC *HashNext;
+    struct _DIRREC **HashPrevNext;
     DIRSUP *pds;                 // Used to preserve info from pass zero
     PFILEREC Files;
+    PFILEREC *FilesTail;
     LPSTR TargetPath;
     LPSTR TargetPathLib;
     LPSTR TargetName;
@@ -329,6 +335,7 @@ typedef struct _DIRREC {
     LONG PassZeroLines;
     ULONG DirFlags;
     ULONG RecurseLevel;
+    ULONG NameHash;
     USHORT FindCount;
     USHORT CountSubDirs;
     SHORT CountOfFilesToCompile;

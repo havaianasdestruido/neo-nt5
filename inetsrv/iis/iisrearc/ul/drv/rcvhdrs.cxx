@@ -369,28 +369,81 @@ UlAppendHeaderValue(
 {
     PUCHAR          pNewHeader, pOldHeader;
     ULONG           OldHeaderLength;
+    ULONG           RequiredLength;
+    ULONG           NewBufferLength;
 
 
     OldHeaderLength = pHttpHeader->HeaderLength;
 
-    pNewHeader = UL_ALLOCATE_ARRAY(
-                        NonPagedPool,
-                        UCHAR,
-                        OldHeaderLength + HeaderLength + sizeof(", "), // sizeof gives space
-                                                                       // for the NULL
-                        HEADER_VALUE_POOL_TAG
-                        );
-
-    if (pNewHeader == NULL)
+    if (HeaderLength > UL_MAX_HEADER_BUFFER_LENGTH - sizeof(", ") ||
+        OldHeaderLength > UL_MAX_HEADER_BUFFER_LENGTH - sizeof(", ") - HeaderLength)
     {
-        // Had a failure.
         return STATUS_NO_MEMORY;
     }
 
-    //
-    // Copy the old data into the new header.
-    //
-    RtlCopyMemory(pNewHeader, pHttpHeader->pHeader, OldHeaderLength);
+    RequiredLength = OldHeaderLength + HeaderLength + sizeof(", "); // sizeof gives space
+                                                                    // for the NULL
+
+    if (pHttpHeader->OurBuffer && RequiredLength <= pHttpHeader->BufferLength)
+    {
+        pNewHeader = pHttpHeader->pHeader;
+    }
+    else
+    {
+        NewBufferLength = RequiredLength;
+
+        if (pHttpHeader->OurBuffer)
+        {
+            ULONG DoubledLength;
+
+            if (pHttpHeader->BufferLength <= UL_MAX_HEADER_BUFFER_LENGTH / 2)
+            {
+                DoubledLength = pHttpHeader->BufferLength * 2;
+            }
+            else
+            {
+                DoubledLength = UL_MAX_HEADER_BUFFER_LENGTH;
+            }
+
+            if (DoubledLength > NewBufferLength)
+            {
+                NewBufferLength = DoubledLength;
+            }
+        }
+
+        pNewHeader = UL_ALLOCATE_ARRAY(
+                            NonPagedPool,
+                            UCHAR,
+                            NewBufferLength,
+                            HEADER_VALUE_POOL_TAG
+                            );
+
+        if (pNewHeader == NULL)
+        {
+            // Had a failure.
+            return STATUS_NO_MEMORY;
+        }
+
+        //
+        // Copy the old data into the new header.
+        //
+        RtlCopyMemory(pNewHeader, pHttpHeader->pHeader, OldHeaderLength);
+
+        // Now replace the existing header.
+        //
+        pOldHeader = pHttpHeader->pHeader;
+        pHttpHeader->pHeader = pNewHeader;
+
+        // If the old header was our buffer, free it too.
+        //
+        if (pHttpHeader->OurBuffer)
+        {
+            UL_FREE_POOL( pOldHeader, HEADER_VALUE_POOL_TAG );
+        }
+
+        pHttpHeader->OurBuffer = 1;
+        pHttpHeader->BufferLength = NewBufferLength;
+    }
 
     // And copy in the new data as well, seperated by a comma.
     //
@@ -400,20 +453,7 @@ UlAppendHeaderValue(
 
     RtlCopyMemory( pNewHeader + OldHeaderLength, pHeader, HeaderLength);
 
-    // Now replace the existing header.
-    //
-    pOldHeader = pHttpHeader->pHeader;
     pHttpHeader->HeaderLength = OldHeaderLength + HeaderLength;
-    pHttpHeader->pHeader = pNewHeader;
-
-    // If the old header was our buffer, free it too.
-    //
-    if (pHttpHeader->OurBuffer)
-    {
-        UL_FREE_POOL( pOldHeader, HEADER_VALUE_POOL_TAG );
-    }
-
-    pHttpHeader->OurBuffer = 1;
 
     //
     // null terminate it
