@@ -22,6 +22,26 @@ Revision History:
 
 #include "ImportTableHash.h"
 
+static PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY
+ImportTablepReverseFunctionList(
+    IN PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Head
+    );
+
+static PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY
+ImportTablepSortFunctionList(
+    IN PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Head
+    );
+
+static PIMPORTTABLEP_SORTED_LIST_ENTRY
+ImportTablepReverseModuleList(
+    IN PIMPORTTABLEP_SORTED_LIST_ENTRY Head
+    );
+
+static PIMPORTTABLEP_SORTED_LIST_ENTRY
+ImportTablepSortModuleList(
+    IN PIMPORTTABLEP_SORTED_LIST_ENTRY Head
+    );
+
 NTSTATUS
 RtlComputeImportTableHash(
     IN  HANDLE hFile,
@@ -59,11 +79,16 @@ Return Value:
     PIMPORTTABLEP_SORTED_LIST_ENTRY pTemp = NULL;
     PIMPORTTABLEP_SORTED_LIST_ENTRY ListEntry = NULL;
     PIMPORTTABLEP_SORTED_LIST_ENTRY ImportedNameList = NULL;
+    PIMPORTTABLEP_SORTED_LIST_ENTRY PrevModuleEntry = NULL;
+    PIMPORTTABLEP_SORTED_LIST_ENTRY MinModuleFirst = NULL;
+    PIMPORTTABLEP_SORTED_LIST_ENTRY *ModuleTailNext = &ImportedNameList;
     PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY FunctionListEntry;
+    BOOLEAN ModulesSorted = TRUE;
     
     ULONG ImportDescriptorSize = 0;
     HANDLE hMap = INVALID_HANDLE_VALUE;
     LPVOID FileMapping = NULL;
+    PIMAGE_NT_HEADERS NtHeaders;
     PIMAGE_THUNK_DATA OriginalFirstThunk;
     PIMAGE_IMPORT_BY_NAME AddressOfData;
     PIMAGE_IMPORT_DESCRIPTOR ImportDescriptor;
@@ -146,14 +171,20 @@ Return Value:
         goto ExitHandler;
     }
 
+    NtHeaders = RtlImageNtHeader(FileMapping);
+
     //
     // outer loop that iterates over all modules in the import table of the exe
     //
 
     while ((ImportDescriptor->Name != 0) && (ImportDescriptor->FirstThunk != 0)) {
 
+        PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY PrevFunctionEntry = NULL;
+        PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY MinFunctionFirst = NULL;
+        PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY *FunctionTailNext;
+        BOOLEAN FunctionsSorted = TRUE;
         PSZ ImportName = (PSZ)RtlAddressInSectionTable(
-                                                      RtlImageNtHeader(FileMapping),
+                                                      NtHeaders,
                                                       FileMapping,
                                                       ImportDescriptor->Name
                                                       );
@@ -178,10 +209,36 @@ Return Value:
         ListEntry->FunctionList = NULL;
         ListEntry->Next         = NULL;
 
-        ImportTablepInsertModuleSorted( ListEntry, &ImportedNameList );
+        if (ModulesSorted) {
+            if (PrevModuleEntry == NULL ||
+                _stricmp(PrevModuleEntry->String, ListEntry->String) < 0) {
+                PrevModuleEntry = ListEntry;
+                *ModuleTailNext = ListEntry;
+                ModuleTailNext = &ListEntry->Next;
+            } else {
+                MinModuleFirst = ImportedNameList;
+                ImportedNameList = ImportTablepReverseModuleList(ImportedNameList);
+                ModulesSorted = FALSE;
+            }
+        }
+        if (!ModulesSorted) {
+            int CmpModuleMin = _stricmp(ListEntry->String, MinModuleFirst->String);
+            if (CmpModuleMin < 0) {
+                MinModuleFirst = ListEntry;
+                ListEntry->Next = ImportedNameList;
+                ImportedNameList = ListEntry;
+            } else if (CmpModuleMin == 0) {
+                ListEntry->Next = MinModuleFirst->Next;
+                MinModuleFirst->Next = ListEntry;
+            } else {
+                ListEntry->Next = ImportedNameList;
+                ImportedNameList = ListEntry;
+            }
+        }
+        FunctionTailNext = &ListEntry->FunctionList;
 
         OriginalFirstThunk = (PIMAGE_THUNK_DATA)RtlAddressInSectionTable(
-                                                                        RtlImageNtHeader(FileMapping),
+                                                                        NtHeaders,
                                                                         FileMapping,
                                                                         ImportDescriptor->OriginalFirstThunk
                                                                         );
@@ -195,7 +252,7 @@ Return Value:
             if (!IMAGE_SNAP_BY_ORDINAL( OriginalFirstThunk->u1.Ordinal)) {
 
                 AddressOfData = (PIMAGE_IMPORT_BY_NAME)RtlAddressInSectionTable(
-                                                                               RtlImageNtHeader(FileMapping),
+                                                                               NtHeaders,
                                                                                FileMapping,
                                                                                (ULONG)OriginalFirstThunk->u1.AddressOfData
                                                                                );
@@ -219,14 +276,46 @@ Return Value:
                 FunctionListEntry->Next   = NULL;
                 FunctionListEntry->String = (PSZ)AddressOfData->Name;
 
-                ImportTablepInsertFunctionSorted( FunctionListEntry, &ListEntry->FunctionList );
+                if (FunctionsSorted) {
+                    if (PrevFunctionEntry == NULL ||
+                        _stricmp(PrevFunctionEntry->String, FunctionListEntry->String) < 0) {
+                        PrevFunctionEntry = FunctionListEntry;
+                        *FunctionTailNext = FunctionListEntry;
+                        FunctionTailNext = &FunctionListEntry->Next;
+                    } else {
+                        MinFunctionFirst = ListEntry->FunctionList;
+                        ListEntry->FunctionList = ImportTablepReverseFunctionList(ListEntry->FunctionList);
+                        FunctionsSorted = FALSE;
+                    }
+                }
+                if (!FunctionsSorted) {
+                    int CmpFunctionMin = _stricmp(FunctionListEntry->String, MinFunctionFirst->String);
+                    if (CmpFunctionMin < 0) {
+                        MinFunctionFirst = FunctionListEntry;
+                        FunctionListEntry->Next = ListEntry->FunctionList;
+                        ListEntry->FunctionList = FunctionListEntry;
+                    } else if (CmpFunctionMin == 0) {
+                        FunctionListEntry->Next = MinFunctionFirst->Next;
+                        MinFunctionFirst->Next = FunctionListEntry;
+                    } else {
+                        FunctionListEntry->Next = ListEntry->FunctionList;
+                        ListEntry->FunctionList = FunctionListEntry;
+                    }
+                }
             }
 
             OriginalFirstThunk++;
         }
 
+        if (!FunctionsSorted) {
+            ListEntry->FunctionList = ImportTablepSortFunctionList(ListEntry->FunctionList);
+        }
 
         ImportDescriptor++;
+    }
+
+    if (!ModulesSorted) {
+        ImportedNameList = ImportTablepSortModuleList(ImportedNameList);
     }
 
     //
@@ -336,6 +425,202 @@ Return Value:
 
     return;
 
+}
+
+static PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY
+ImportTablepReverseFunctionList(
+    IN PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Head
+    )
+{
+    PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Prev = NULL;
+
+    while (Head != NULL) {
+        PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Next = Head->Next;
+        Head->Next = Prev;
+        Prev = Head;
+        Head = Next;
+    }
+
+    return Prev;
+}
+
+static PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY
+ImportTablepSortFunctionList(
+    IN PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Head
+    )
+/*++
+
+Routine Description:
+
+    Sorts a singly-linked function name list in O(n log n) time using
+    in-place stable bottom-up merge sort.
+
+--*/
+{
+    ULONG StepSize = 1;
+    ULONG MergeCount;
+
+    if (Head == NULL || Head->Next == NULL) {
+        return Head;
+    }
+
+    do {
+        PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Remaining = Head;
+        PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY *TailNext = &Head;
+
+        Head = NULL;
+        MergeCount = 0;
+
+        while (Remaining != NULL) {
+            PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Left = Remaining;
+            PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Right;
+            ULONG LeftCount = 0;
+            ULONG RightCount;
+
+            MergeCount++;
+
+            while (LeftCount < StepSize && Remaining != NULL) {
+                LeftCount++;
+                Remaining = Remaining->Next;
+            }
+
+            Right = Remaining;
+            RightCount = StepSize;
+
+            while (LeftCount > 0 || (RightCount > 0 && Right != NULL)) {
+                PIMPORTTABLEP_SORTED_FUNCTION_LIST_ENTRY Chosen;
+
+                if (LeftCount == 0) {
+                    Chosen = Right;
+                    Right = Right->Next;
+                    RightCount--;
+                } else if (RightCount == 0 || Right == NULL) {
+                    Chosen = Left;
+                    Left = Left->Next;
+                    LeftCount--;
+                } else if (_stricmp(Left->String, Right->String) <= 0) {
+                    Chosen = Left;
+                    Left = Left->Next;
+                    LeftCount--;
+                } else {
+                    Chosen = Right;
+                    Right = Right->Next;
+                    RightCount--;
+                }
+
+                *TailNext = Chosen;
+                TailNext = &Chosen->Next;
+            }
+
+            Remaining = Right;
+        }
+
+        *TailNext = NULL;
+        if (MergeCount <= 1) {
+            break;
+        }
+        StepSize <<= 1;
+    } while (StepSize != 0);
+
+    return Head;
+}
+
+static PIMPORTTABLEP_SORTED_LIST_ENTRY
+ImportTablepReverseModuleList(
+    IN PIMPORTTABLEP_SORTED_LIST_ENTRY Head
+    )
+{
+    PIMPORTTABLEP_SORTED_LIST_ENTRY Prev = NULL;
+
+    while (Head != NULL) {
+        PIMPORTTABLEP_SORTED_LIST_ENTRY Next = Head->Next;
+        Head->Next = Prev;
+        Prev = Head;
+        Head = Next;
+    }
+
+    return Prev;
+}
+
+static PIMPORTTABLEP_SORTED_LIST_ENTRY
+ImportTablepSortModuleList(
+    IN PIMPORTTABLEP_SORTED_LIST_ENTRY Head
+    )
+/*++
+
+Routine Description:
+
+    Sorts a singly-linked module list in O(n log n) time using in-place
+    stable bottom-up merge sort.
+
+--*/
+{
+    ULONG StepSize = 1;
+    ULONG MergeCount;
+
+    if (Head == NULL || Head->Next == NULL) {
+        return Head;
+    }
+
+    do {
+        PIMPORTTABLEP_SORTED_LIST_ENTRY Remaining = Head;
+        PIMPORTTABLEP_SORTED_LIST_ENTRY *TailNext = &Head;
+
+        Head = NULL;
+        MergeCount = 0;
+
+        while (Remaining != NULL) {
+            PIMPORTTABLEP_SORTED_LIST_ENTRY Left = Remaining;
+            PIMPORTTABLEP_SORTED_LIST_ENTRY Right;
+            ULONG LeftCount = 0;
+            ULONG RightCount;
+
+            MergeCount++;
+
+            while (LeftCount < StepSize && Remaining != NULL) {
+                LeftCount++;
+                Remaining = Remaining->Next;
+            }
+
+            Right = Remaining;
+            RightCount = StepSize;
+
+            while (LeftCount > 0 || (RightCount > 0 && Right != NULL)) {
+                PIMPORTTABLEP_SORTED_LIST_ENTRY Chosen;
+
+                if (LeftCount == 0) {
+                    Chosen = Right;
+                    Right = Right->Next;
+                    RightCount--;
+                } else if (RightCount == 0 || Right == NULL) {
+                    Chosen = Left;
+                    Left = Left->Next;
+                    LeftCount--;
+                } else if (_stricmp(Left->String, Right->String) <= 0) {
+                    Chosen = Left;
+                    Left = Left->Next;
+                    LeftCount--;
+                } else {
+                    Chosen = Right;
+                    Right = Right->Next;
+                    RightCount--;
+                }
+
+                *TailNext = Chosen;
+                TailNext = &Chosen->Next;
+            }
+
+            Remaining = Right;
+        }
+
+        *TailNext = NULL;
+        if (MergeCount <= 1) {
+            break;
+        }
+        StepSize <<= 1;
+    } while (StepSize != 0);
+
+    return Head;
 }
 
 VOID
