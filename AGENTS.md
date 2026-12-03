@@ -151,10 +151,44 @@ look better", "fix the visuals", or "improve the UI" never qualify.
    * state what was **not** built or tested (this checkout has no Linux compile
      target; do not claim a build you did not run)
 5. **Report exact paths** and the reason each one had to change.
+6. **Commit correctly.** Every commit message MUST be a Conventional Commit (§7).
 
 ---
 
-## 7. Quick reference
+## 7. Commit messages — Conventional Commits (mandatory)
+
+**All git commits in this repository MUST follow the
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) specification.**
+
+Before writing a commit message, fetch the **latest** version of the spec in your
+sandbox and follow the fetched text — never rely on memory:
+
+```sh
+curl -sL https://www.conventionalcommits.org/en/v1.0.0/
+```
+
+Minimal structure (full rules are in the fetched spec):
+
+```text
+<type>[optional scope][!]: <description>
+
+[optional body]
+
+[optional footer(s)]
+```
+
+* Types include `feat` (correlates with SemVer MINOR) and `fix` (PATCH), plus
+  `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`,
+  and others the spec allows.
+* Breaking changes (correlate with MAJOR): a `!` immediately before the `:` in
+  the type/scope prefix, or a `BREAKING CHANGE:` footer — uppercase, spelled
+  exactly as the spec requires.
+* Examples: `feat(api)!: drop support for Node 6`,
+  `fix(smb): prevent racing of requests`, `docs: correct spelling of CHANGELOG`.
+
+---
+
+## 8. Quick reference
 
 | Request | Do | Do not |
 | --- | --- | --- |
@@ -170,5 +204,7 @@ look better", "fix the visuals", or "improve the UI" never qualify.
 **Summary:** only real source code. C/C++, headers, assembly, and Batchfile for
 anything; compiled resources only when the source change requires them. Never
 HTML for visual changes. Skip the low-value cosmetic, micro-performance, and
-speculative security edits to non-source files. The destination is `PLAN.md`
-complete — and every step toward it has to be real source code.
+speculative security edits to non-source files. Every git commit MUST use the
+Conventional Commits format (§7) — fetch the latest spec in your sandbox first.
+The destination is `PLAN.md` complete — and every step toward it has to be real
+source code.
