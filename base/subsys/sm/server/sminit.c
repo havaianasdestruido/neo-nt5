@@ -1570,14 +1570,26 @@ SmpCreateDynamicEnvironmentVariables(
 #endif
         }
 
+        // OS is consumed by Windows tools as a platform identifier. Keep branding
+        // separate so it cannot change batch-file or installer platform detection.
         RtlInitUnicodeString( &ValueName, L"OS" );
         Status = NtSetValueKey( Key,
                                 &ValueName,
                                 0,
                                 REG_SZ,
-                                ValueData,
-                                (wcslen( ValueData ) + 1) * sizeof( WCHAR )
+                                L"Windows_NT",
+                                sizeof( L"Windows_NT" )
                               );
+        if (NT_SUCCESS( Status )) {
+            RtlInitUnicodeString( &ValueName, L"NEONT_BRAND" );
+            Status = NtSetValueKey( Key,
+                                    &ValueName,
+                                    0,
+                                    REG_SZ,
+                                    ValueData,
+                                    (wcslen( ValueData ) + 1) * sizeof( WCHAR )
+                                  );
+        }
 
         if (BrandingInfo != NULL) {
             RtlFreeHeap( RtlProcessHeap(), 0, BrandingInfo );
