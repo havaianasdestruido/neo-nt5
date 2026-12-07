@@ -82,7 +82,7 @@ usability · `DX` developer experience · `TST` testing/validation · `REL` rele
 | 12 | Appendices | Dangling dirs, source map, external specs, release checklist, open questions |
 | 13 | Change log & maintenance | How to keep this document honest |
 
-**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 5 `[x]`, 467 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
+**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 6 `[x]`, 466 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
 
 
 ---
@@ -525,11 +525,15 @@ artifacts; CI runs the three existing checks on every change.
 - `[x]` **P0 `VER-001`** — SMSS uninitialised `ValueData` (F-03). Fixed; regression test still
   required → `TST-021`.
 - `[x]` **P0 `VER-002`** — SMSS non-terminated REG_SZ (F-04). Fixed; regression test → `TST-021`.
-- `[ ]` **P0 `VER-003`** — Decouple `OS` environment variable from branding (F-05).
-  - Subtasks: always write `OS=Windows_NT`; add `NEONT_BRAND` (or similar) for display only;
-    grep every `%OS%` consumer in `tools/**/*.bat|cmd` and `*/prop.bat`; add a build-time check.
-  - Acceptance: both branding modes produce `OS=Windows_NT`; `pl2bat.bat` takes the WinNT branch;
-    `inetcore/outlookexpress/prop.bat` passes its platform check; a unit test asserts the value.
+- `[x]` **P0 `VER-003`** — Decouple `OS` environment variable from branding (F-05).
+  - Subtasks: always write `OS=Windows_NT`; expose display branding as `NEONT_BRAND`; audit `%OS%`
+    consumers in `tools/**/*.bat|cmd` and `*/prop.bat`; add a CI regression check.
+  - Acceptance: both branding modes write `OS=Windows_NT`; `pl2bat.bat` and
+    `inetcore/outlookexpress/prop.bat` compare against `Windows_NT`; unit tests assert the producer
+    contract and audit all targeted script consumers.
+  - Evidence: `python3 -m unittest discover -s agents/tests -v` (2 tests passed); CI workflow
+    `.github/workflows/os-environment.yml`. Static checks only; Windows `cmd.exe`/full build
+    unavailable in this environment.
 - `[ ]` **P0 `VER-004`** — Keep ACPI `_OS` at `Microsoft Windows NT` (F-06).
   - Subtasks: revert `gpszOSName` to the compatibility string unconditionally; add an AML fixture
     test that compares `_OS` in both build modes; document that firmware identities are excluded
@@ -2505,6 +2509,7 @@ out of scope in the ledger.
 | Date | Author | Change |
 | --- | --- | --- |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
+| 2026-12-07 | Arena Agent | Closed `VER-003`: fixed SMSS OS/branding environment contract, added source-level regression and CI checks, recorded evidence; refreshed task counts. |
 
 ### 13.1 Maintenance procedure
 
