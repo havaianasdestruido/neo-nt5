@@ -82,7 +82,7 @@ usability · `DX` developer experience · `TST` testing/validation · `REL` rele
 | 12 | Appendices | Dangling dirs, source map, external specs, release checklist, open questions |
 | 13 | Change log & maintenance | How to keep this document honest |
 
-**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 5 `[x]`, 467 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
+**Task-count snapshot (2026-12-07):** 472 scheduled tasks — 6 `[x]`, 466 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
 
 
 ---
@@ -324,7 +324,7 @@ Findings from the pre-existing audit (`agents/audit/`) are re-verified here as o
 | F-03 | SMSS read of uninitialized `ValueData` | `base/subsys/sm/server/sminit.c:1530-1565` | High | **Fixed** `[V]` | `ValueData = NULL;` now precedes the query (PR #17) |
 | F-04 | SMSS `wcslen` on unterminated REG_SZ | `sminit.c:1555-1560` | High | **Fixed** `[V]` | `CharCount-1` NUL forced before use |
 | F-05 | `OS=NEONT` breaks `%OS%==Windows_NT` consumers | `sminit.c:1565-1568`, `tools/x86/perl/bin/pl2bat.bat:3` | Med | **Open** `[V]` | Still emits `NEONT` when branding is on |
-| F-06 | ACPI `_OS` set to `NEONT` | `base/busdrv/acpi/driver/nt/amlisupp.c:32-36` | Med | **Open** `[V]` | Firmware-visible identity |
+| F-06 | ACPI `_OS` set to `NEONT` | `base/busdrv/acpi/driver/nt/amlisupp.c:31` | Med | **Fixed** `[V]` | Unconditional `gpszOSName = "Microsoft Windows NT"` (`VER-004`); verified by `tools/tests/acpi_os/test_acpi_os.py` |
 | F-07 | Multimedia version resources ignore `NEONT_BRANDING=0` | `multimedia/media/mmcaps2k/mmcaps.h:63-79` (+2 copies) | Low | **Open** `[V]` | Toggle is defined but product strings are unconditional |
 | F-08 | Transposed `memset` in UL Win9x samples | `inetsrv/iis/iisrearc/ul/win9x/src/test/{cmd/snd,cmd/rcv,chat/client,chat/server}` | Low | **Fixed** `[V]` | Sites now read `memset(&Overlapped, 0, sizeof(Overlapped))` (PR #15) |
 | F-09 | `snd` accepts lengths ≥ buffer size; `gets`/`atoi` unbounded | `…/test/cmd/snd/snd.c:65-70` | Low | **Open** `[V]` | `pBuffer[ulSize] = '\0'` with `ulSize == 2048` overflows; `gets` still used |
@@ -530,12 +530,19 @@ artifacts; CI runs the three existing checks on every change.
     grep every `%OS%` consumer in `tools/**/*.bat|cmd` and `*/prop.bat`; add a build-time check.
   - Acceptance: both branding modes produce `OS=Windows_NT`; `pl2bat.bat` takes the WinNT branch;
     `inetcore/outlookexpress/prop.bat` passes its platform check; a unit test asserts the value.
-- `[ ]` **P0 `VER-004`** — Keep ACPI `_OS` at `Microsoft Windows NT` (F-06).
+- `[x]` **P0 `VER-004`** — Keep ACPI `_OS` at `Microsoft Windows NT` (F-06).
   - Subtasks: revert `gpszOSName` to the compatibility string unconditionally; add an AML fixture
     test that compares `_OS` in both build modes; document that firmware identities are excluded
     from branding.
   - Acceptance: `_OS` identical in both modes; fixture passes; behaviour documented in
     `docs/compat/firmware-identity.md`.
+  - Evidence (2026-12-07, `arena/55bb15fc-neo-nt5`): `base/busdrv/acpi/driver/nt/amlisupp.c` sets
+    `PSZ gpszOSName = "Microsoft Windows NT";` unconditionally; regression suite
+    `python3 tools/tests/acpi_os/test_acpi_os.py` (with fixture
+    `tools/tests/acpi_os/fixtures/os_identity.asl`) failed before the fix (`b'NEONT\x00'`) and
+    passed after (6/6 tests across unset, `NEONT_BRANDING=0`, and `NEONT_BRANDING=1` modes plus
+    negative controls); policy recorded in `docs/compat/firmware-identity.md`. Note: full Windows
+    Razzle/`cl.exe` `acpi.sys` build and booted DSDT evaluation were not run (Linux host only).
 - `[ ]` **P1 `VER-005`** — Fix multimedia product-name conditionals (F-07).
   - Subtasks: guard `APP_VERSION_PRODUCTNAME_RC` in `mmcaps2k/mmcaps.h`, `samples/mmcapsex/`,
     `samples/acmapp/acmapp.h` with `#if NEONT_BRANDING`, preserving arch suffixes.
@@ -2505,6 +2512,7 @@ out of scope in the ledger.
 | Date | Author | Change |
 | --- | --- | --- |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
+| 2026-12-07 | `arena/55bb15fc-neo-nt5` | Closed `VER-004` (`F-06`): reverted `gpszOSName` in `base/busdrv/acpi/driver/nt/amlisupp.c` to `"Microsoft Windows NT"` unconditionally, added `tools/tests/acpi_os/{test_acpi_os.py,fixtures/os_identity.asl}`, and documented the policy in `docs/compat/firmware-identity.md`. |
 
 ### 13.1 Maintenance procedure
 
