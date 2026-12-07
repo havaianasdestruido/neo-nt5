@@ -190,12 +190,88 @@ BasepIsSetupInvokedByWinLogon(
 PFNWAITFORINPUTIDLE UserWaitForInputIdleRoutine = NULL;
 #define DEFAULT_WAIT_FOR_INPUT_IDLE_TIMEOUT 30000
 
+#define BASE_MAX_SUBSYSTEM_MAJOR_VERSION 10
+#define BASE_MAX_SUBSYSTEM_MINOR_VERSION 0
+
+BOOL
+BasepIsStrictSubsystemVersion(
+    IN PUNICODE_STRING ImagePathName
+    )
+{
+    static const UNICODE_STRING KeyNameAppCompat =
+        RTL_CONSTANT_STRING(L"\\Registry\\MACHINE\\System\\CurrentControlSet\\Control\\Session Manager\\AppCompatibility");
+    static const UNICODE_STRING ValueNameStrictSubsystemVersion =
+        RTL_CONSTANT_STRING(L"StrictSubsystemVersion");
+    static const OBJECT_ATTRIBUTES ObjectAttributesAppCompat =
+        RTL_CONSTANT_OBJECT_ATTRIBUTES(&KeyNameAppCompat, OBJ_CASE_INSENSITIVE);
+
+    HANDLE hKey;
+    BYTE ValueBuffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)];
+    PKEY_VALUE_PARTIAL_INFORMATION pKeyValueInformation =
+        (PKEY_VALUE_PARTIAL_INFORMATION)ValueBuffer;
+    ULONG ValueLength;
+    ULONG StrictSubsystemVersion;
+    NTSTATUS Status;
+
+    //
+    // A machine-wide policy can restore the historical ceiling for all images.
+    //
+
+    Status = NtOpenKey(&hKey,
+                       KEY_QUERY_VALUE,
+                       (POBJECT_ATTRIBUTES)&ObjectAttributesAppCompat);
+
+    if (NT_SUCCESS(Status)) {
+        Status = NtQueryValueKey(hKey,
+                                 (PUNICODE_STRING)&ValueNameStrictSubsystemVersion,
+                                 KeyValuePartialInformation,
+                                 pKeyValueInformation,
+                                 sizeof(ValueBuffer),
+                                 &ValueLength);
+
+        NtClose(hKey);
+
+        if (NT_SUCCESS(Status) &&
+            pKeyValueInformation->Type == REG_DWORD &&
+            pKeyValueInformation->DataLength == sizeof(ULONG)) {
+            StrictSubsystemVersion = *((PULONG)pKeyValueInformation->Data);
+            if (StrictSubsystemVersion != 0) {
+                return TRUE;
+                }
+            }
+        }
+
+    //
+    // The compatibility database can also opt one executable back into strict
+    // mode through its Image File Execution Options key. Missing, zero and
+    // malformed values leave the default compatibility policy in effect.
+    //
+
+    if (ARGUMENT_PRESENT(ImagePathName)) {
+        Status = LdrQueryImageFileExecutionOptions(ImagePathName,
+                                                    L"StrictSubsystemVersion",
+                                                    REG_DWORD,
+                                                    &StrictSubsystemVersion,
+                                                    sizeof(StrictSubsystemVersion),
+                                                    NULL);
+        if (NT_SUCCESS(Status) && StrictSubsystemVersion != 0) {
+            return TRUE;
+            }
+        }
+
+    return FALSE;
+}
+
 BOOL
 BasepIsImageVersionOk(
     IN ULONG ImageMajorVersion,
-    IN ULONG ImageMinorVersion
+    IN ULONG ImageMinorVersion,
+    IN PUNICODE_STRING ImagePathName
     )
 {
+    ULONG MaximumMajorVersion = BASE_MAX_SUBSYSTEM_MAJOR_VERSION;
+    ULONG MaximumMinorVersion = BASE_MAX_SUBSYSTEM_MINOR_VERSION;
+
     //
     // Make sure image is at least 3.10
     //
@@ -206,12 +282,18 @@ BasepIsImageVersionOk(
         }
 
     //
-    // And not greater than what we are
+    // Accept modern subsystem versions by default. Strict policy restores the
+    // historical ceiling of the running NT version for an opted-in image.
     //
 
-    if ( ( ImageMajorVersion > USER_SHARED_DATA->NtMajorVersion ) ||
-         ( ImageMajorVersion == USER_SHARED_DATA->NtMajorVersion &&
-           ImageMinorVersion > USER_SHARED_DATA->NtMinorVersion
+    if (BasepIsStrictSubsystemVersion(ImagePathName)) {
+        MaximumMajorVersion = USER_SHARED_DATA->NtMajorVersion;
+        MaximumMinorVersion = USER_SHARED_DATA->NtMinorVersion;
+        }
+
+    if ( ( ImageMajorVersion > MaximumMajorVersion ) ||
+         ( ImageMajorVersion == MaximumMajorVersion &&
+           ImageMinorVersion > MaximumMinorVersion
          )
        ) {
         return FALSE;
@@ -3424,7 +3506,8 @@ RaiseInvalidWin32Error:
             }
         else {
             if (!BasepIsImageVersionOk( ImageInformation.SubSystemMajorVersion,
-                                        ImageInformation.SubSystemMinorVersion) ) {
+                                        ImageInformation.SubSystemMinorVersion,
+                                        &PathName) ) {
                 SetLastError(ERROR_BAD_EXE_FORMAT);
                 return FALSE;
                 }
