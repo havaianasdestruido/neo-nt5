@@ -1,6 +1,6 @@
 # bug: default OS=NEONT breaks existing Windows_NT batch branches
 
-Status: **not published — repository Issues disabled**. Local finding A05.
+Status: **fixed in source; no GitHub Issue was published because repository Issues are disabled**. Local finding A05.
 
 ## Summary
 
@@ -73,13 +73,20 @@ Keep OS=Windows_NT independently of branding. Expose display branding through a 
 
 ## Acceptance criteria
 
-- [ ] Both branding build modes preserve the Windows_NT environment discriminator.
-- [ ] With more than nine arguments the Perl batch wrapper selects the NT forwarding branch.
-- [ ] Checked-in OS-gated batch scripts do not reject the branded OS.
+- [x] Both branding build modes preserve `OS=Windows_NT`; `NEONT_BRAND` carries the
+  independently selectable display brand.
+- [x] The Perl batch wrapper checks `OS=Windows_NT` before choosing its `%*` forwarding branch,
+  which is now the value produced by SMSS.
+- [x] Checked-in `%OS%` consumers under `tools/**/*.bat|cmd` and `*/prop.bat` were audited and
+  continue to compare against `Windows_NT`.
+- [x] Regression/build check: `python3 -m unittest discover -s agents/tests -v` (2 tests passed),
+  also run by `.github/workflows/os-environment.yml`.
 
 ## Verification limitations
 
-No Windows build, installed OS, or original Microsoft compiler/resource compiler is available. Extracted-code results do not establish a complete product build or boot result. Branch outcomes are confirmed from literal producer/consumer values; cmd.exe was not executed.
+No Windows build, installed OS, or original Microsoft compiler/resource compiler is available.
+The regression tests verify source-level control flow and consumer assumptions; they do not execute
+`cmd.exe`, prove actual argument forwarding, or establish a complete product build or boot result.
 
 ## Deduplication
 

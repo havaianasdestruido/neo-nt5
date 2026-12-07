@@ -1524,13 +1524,13 @@ SmpCreateDynamicEnvironmentVariables(
         }
 
     //
-    // Software toggle: if a "Branding" value exists in this key, use it as the
-    // system-wide OS name; otherwise fall back to the build-time default.
+    // Keep the OS environment variable as a stable platform discriminator.
+    // Branding is exposed separately so scripts can continue to identify NT.
+    // A "Branding" value in this key may override the display-only value.
     //
     {
         UNICODE_STRING BrandingValueName;
         KEY_VALUE_PARTIAL_INFORMATION *BrandingInfo = NULL;
-        ULONG BrandingInfoSize = 0;
         ULONG BrandingResultSize = 0;
         NTSTATUS BrandingStatus;
 
@@ -1570,7 +1570,7 @@ SmpCreateDynamicEnvironmentVariables(
 #endif
         }
 
-        RtlInitUnicodeString( &ValueName, L"OS" );
+        RtlInitUnicodeString( &ValueName, L"NEONT_BRAND" );
         Status = NtSetValueKey( Key,
                                 &ValueName,
                                 0,
@@ -1581,6 +1581,18 @@ SmpCreateDynamicEnvironmentVariables(
 
         if (BrandingInfo != NULL) {
             RtlFreeHeap( RtlProcessHeap(), 0, BrandingInfo );
+        }
+
+        if (NT_SUCCESS( Status )) {
+            ValueData = L"Windows_NT";
+            RtlInitUnicodeString( &ValueName, L"OS" );
+            Status = NtSetValueKey( Key,
+                                    &ValueName,
+                                    0,
+                                    REG_SZ,
+                                    ValueData,
+                                    (wcslen( ValueData ) + 1) * sizeof( WCHAR )
+                                  );
         }
     }
     if (!NT_SUCCESS( Status )) {
