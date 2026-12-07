@@ -19,10 +19,13 @@ def run(args, **kw):
 
 with tempfile.TemporaryDirectory(prefix='neo-audit-') as tmp:
     tmp = Path(tmp)
-    print('=== Build-number parser: unchanged script, Windows-path fixture on Linux ===')
-    # Linux permits backslashes in names; no script/path rewrites are required.
-    (tmp / 'fixture\\published\\sdk\\inc\\ntverp.h').write_bytes((ROOT / 'published/sdk/inc/ntverp.h').read_bytes())
-    run(['perl', str(ROOT / 'tools/genbldno.pl')], cwd=tmp, env={**os.environ, 'SDXROOT':'fixture'})
+    print('=== Build-number parser: NEONT header parses by value (VER-006/F-01) ===')
+    fixture_root = tmp / 'fixture'
+    (fixture_root / 'published/sdk/inc').mkdir(parents=True)
+    (fixture_root / 'published/sdk/inc/ntverp.h').write_bytes((ROOT / 'published/sdk/inc/ntverp.h').read_bytes())
+    run(['perl', str(ROOT / 'tools/genbldno.pl')], cwd=tmp, env={**os.environ, 'SDXROOT':str(fixture_root)})
+    print('__bldnum__:', (fixture_root / '__bldnum__').read_text().strip())
+    print('__qfenum__:', (fixture_root / '__qfenum__').read_text().strip())
     print('=== Disk Administrator preprocessor: both branding modes ===')
     for mode in ('0', '1'):
         p = run(['gcc', '-E', '-P', '-x', 'c', '-DNEONT_BRANDING='+mode, str(ROOT / 'base/fs/utils/fdisk/fdisk.dlg')])
