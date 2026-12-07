@@ -22,17 +22,13 @@ Environment:
 --*/
 
 #include "pch.h"
-
-#ifndef NEONT_BRANDING
-#define NEONT_BRANDING 1
-#endif
 
 
-#if NEONT_BRANDING
-PSZ gpszOSName = "NEONT";
-#else
+//
+// Keep the firmware-visible ACPI \_OS compatibility string independent of
+// display branding (see docs/compat/firmware-identity.md).
+//
 PSZ gpszOSName = "Microsoft Windows NT";
-#endif
 
 
 #ifdef ALLOC_PRAGMA
