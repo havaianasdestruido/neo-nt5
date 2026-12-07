@@ -190,30 +190,162 @@ BasepIsSetupInvokedByWinLogon(
 PFNWAITFORINPUTIDLE UserWaitForInputIdleRoutine = NULL;
 #define DEFAULT_WAIT_FOR_INPUT_IDLE_TIMEOUT 30000
 
+//
+// Highest image subsystem version accepted by BasepIsImageVersionOk.
+//
+// The subsystem version stamped into a PE image is a *minimum* environment
+// request, not a hard gate: an image linked with /SUBSYSTEM:6.0 or higher only
+// declares which OS contracts it expects from the Win32 API present at
+// LoadLibrary time. Refusing to start such an image does not make it safer, it
+// only converts a specific missing entry point into an unconditional
+// ERROR_BAD_EXE_FORMAT before the image gets to call anything at all (F-31,
+// PLAN.md API-001).
+//
+// The ceiling therefore tracks the newest environment we are willing to
+// pretend to be, and everything up to it is accepted. Raising it further is a
+// policy decision that must come with the loader work needed to honour the
+// newer contracts (PLAN.md Phase 5), not with a bigger number here.
+//
+#define BASE_SUBSYS_VERSION_MAX_MAJOR    10
+#define BASE_SUBSYS_VERSION_MAX_MINOR    0
+
+//
+// Per-image opt-out for compatibility tooling (Application Verifier,
+// imagecfg, shim databases): <IFEO>\<image>\SubsystemVersionPolicy = 0
+// restores strict NT 5.1 behaviour for that single image. See
+// BasepIsImageSubsystemVersionStrict.
+//
+#define BASE_SUBSYS_VERSION_POLICY_DEFAULT  1
+#define BASE_SUBSYS_VERSION_POLICY_STRICT   0
+
+//
+// Backwards compatibility floor: images older than NT 3.10 are 16-bit or
+// pre-release NT 3.x images and are still rejected.
+//
+#define BASE_SUBSYS_VERSION_MIN_MAJOR     3
+#define BASE_SUBSYS_VERSION_MIN_MINOR     10
+
+//
+// Returns TRUE when (ImageMajorVersion, ImageMinorVersion) is at most
+// (LimitMajorVersion, LimitMinorVersion), FALSE otherwise. Comparison is
+// lexicographic on (major, minor) so that 6.1 > 6.0 > 5.2 > 5.01.
+//
+static
+BOOL
+BasepIsSubsystemVersionAtMost(
+    IN ULONG ImageMajorVersion,
+    IN ULONG ImageMinorVersion,
+    IN ULONG LimitMajorVersion,
+    IN ULONG LimitMinorVersion
+    )
+{
+    if ( ImageMajorVersion != LimitMajorVersion ) {
+        return (BOOL)( ImageMajorVersion < LimitMajorVersion );
+        }
+
+    return (BOOL)( ImageMinorVersion <= LimitMinorVersion );
+}
+
+//
+// Reads the per-image subsystem version policy from
+// \Registry\Machine\Software\Microsoft\Windows NT\CurrentVersion\
+// Image File Execution Options\<image name>.
+//
+// Returns TRUE when the image must be held to the historic NT 5.1 ceiling,
+// FALSE when the relaxed ceiling defined above applies. The default (value
+// missing, wrong type, or query failure) is the relaxed policy, because a
+// legacy image that really needs 5.1 can still be pinned back with an IFEO
+// entry, while an unconditional rejection of every modern image cannot be
+// worked around at all.
+//
+BOOL
+BasepIsImageSubsystemVersionStrict(
+    IN PUNICODE_STRING ImagePathName OPTIONAL
+    )
+{
+    NTSTATUS    Status;
+    ULONG       PolicyValue;
+
+    if ( ARGUMENT_PRESENT( ImagePathName ) == FALSE || ImagePathName->Buffer == NULL ) {
+        return FALSE;
+        }
+
+    PolicyValue = BASE_SUBSYS_VERSION_POLICY_DEFAULT;
+
+    //
+    // LdrQueryImageFileExecutionOptions fails when the image has no IFEO key at
+    // all, which is the overwhelmingly common case. It also converts a REG_SZ
+    // value to a number for REG_DWORD queries, so success -- not the result
+    // size -- is what tells us a usable value was found. We deliberately ignore
+    // a failure: a missing or unreadable key must never turn into a
+    // process-creation failure, and the default is the relaxed policy.
+    //
+
+    Status = LdrQueryImageFileExecutionOptions( ImagePathName,
+                                                L"SubsystemVersionPolicy",
+                                                REG_DWORD,
+                                                &PolicyValue,
+                                                sizeof( PolicyValue ),
+                                                NULL
+                                              );
+
+    if ( !NT_SUCCESS( Status ) ) {
+        return FALSE;
+        }
+
+    return (BOOL)( PolicyValue == BASE_SUBSYS_VERSION_POLICY_STRICT );
+}
+
 BOOL
 BasepIsImageVersionOk(
     IN ULONG ImageMajorVersion,
-    IN ULONG ImageMinorVersion
+    IN ULONG ImageMinorVersion,
+    IN PUNICODE_STRING ImagePathName OPTIONAL
     )
 {
     //
-    // Make sure image is at least 3.10
+    // Make sure the image is at least 3.10: older images belong to the 16-bit
+    // or pre-release NT 3.x world and are not Win32 images at all.
     //
 
-    if ( ( ImageMajorVersion < 3 ) ||
-         ( ImageMajorVersion == 3 && ImageMinorVersion < 10 ) ) {
+    if ( ( ImageMajorVersion < BASE_SUBSYS_VERSION_MIN_MAJOR ) ||
+         ( ImageMajorVersion == BASE_SUBSYS_VERSION_MIN_MAJOR &&
+           ImageMinorVersion < BASE_SUBSYS_VERSION_MIN_MINOR ) ) {
         return FALSE;
         }
 
     //
-    // And not greater than what we are
+    // An image may be pinned back to the historic "not greater than what we
+    // are" rule through Image File Execution Options. This exists for
+    // compatibility tooling; a strict image is treated exactly like NT 5.1
+    // treated every image.
     //
 
-    if ( ( ImageMajorVersion > USER_SHARED_DATA->NtMajorVersion ) ||
-         ( ImageMajorVersion == USER_SHARED_DATA->NtMajorVersion &&
-           ImageMinorVersion > USER_SHARED_DATA->NtMinorVersion
-         )
-       ) {
+    if ( BasepIsImageSubsystemVersionStrict( ImagePathName ) ) {
+
+        if ( ( ImageMajorVersion > USER_SHARED_DATA->NtMajorVersion ) ||
+             ( ImageMajorVersion == USER_SHARED_DATA->NtMajorVersion &&
+               ImageMinorVersion > USER_SHARED_DATA->NtMinorVersion
+             )
+           ) {
+            return FALSE;
+            }
+
+        return TRUE;
+        }
+
+    //
+    // Otherwise accept anything up to the ceiling the loader can honour.
+    // Between "what we are" (5.1) and the ceiling the image simply asks for
+    // API it may or may not find; if it is missing, it fails with a precise
+    // STATUS_ENTRYPOINT_NOT_FOUND / STATUS_PROCEDURE_NOT_FOUND at load time,
+    // which is the behaviour we want (PLAN.md API-001).
+    //
+
+    if ( !BasepIsSubsystemVersionAtMost( ImageMajorVersion,
+                                         ImageMinorVersion,
+                                         BASE_SUBSYS_VERSION_MAX_MAJOR,
+                                         BASE_SUBSYS_VERSION_MAX_MINOR ) ) {
         return FALSE;
         }
 
@@ -3424,7 +3556,8 @@ RaiseInvalidWin32Error:
             }
         else {
             if (!BasepIsImageVersionOk( ImageInformation.SubSystemMajorVersion,
-                                        ImageInformation.SubSystemMinorVersion) ) {
+                                        ImageInformation.SubSystemMinorVersion,
+                                        &PathName) ) {
                 SetLastError(ERROR_BAD_EXE_FORMAT);
                 return FALSE;
                 }
