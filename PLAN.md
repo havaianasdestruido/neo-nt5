@@ -82,7 +82,7 @@ usability · `DX` developer experience · `TST` testing/validation · `REL` rele
 | 12 | Appendices | Dangling dirs, source map, external specs, release checklist, open questions |
 | 13 | Change log & maintenance | How to keep this document honest |
 
-**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 5 `[x]`, 467 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
+**Task-count snapshot (2026-12-07):** 472 scheduled tasks — 6 `[x]`, 466 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
 
 
 ---
@@ -250,8 +250,9 @@ workstream (`KRN-001`…`KRN-003`) — not as an assumption.
 
 - `OS=NEONT` is written to the process environment (`base/subsys/sm/server/sminit.c:1565-1568`),
   breaking every `%OS%==Windows_NT` test in the tree and in third-party installers (F-09).
-- ACPI `_OS` is `"NEONT"` (`base/busdrv/acpi/driver/nt/amlisupp.c:32-36`), changing firmware
-  behaviour versus every real NT 5.1 machine (F-10).
+- ACPI `_OS` was `"NEONT"` (`base/busdrv/acpi/driver/nt/amlisupp.c`), changing firmware
+  behaviour versus every real NT 5.1 machine (F-06). **Fixed** (`VER-004`): `gpszOSName` is now
+  unconditionally `"Microsoft Windows NT"`.
 - Product keys are still published in `README.md:75-79` (F-33).
 - Build is timebombed by default (`tools/postbuildscripts/timebomb.cmd:44`).
 
@@ -308,7 +309,7 @@ timeboxed and have a kill criterion. Never let a Tier C item block a milestone.
 Modern compatibility must be **additive**. Where a modern API changes behaviour, gate it on an
 explicit opt-in (manifest, compatibility database entry, registry policy), not on the system
 version. Rebranding taught us this the hard way: `OS=NEONT` and `_OS="NEONT"` are ABI changes
-disguised as cosmetics (F-09, F-10).
+disguised as cosmetics (F-09, F-06).
 
 ---
 
@@ -324,7 +325,7 @@ Findings from the pre-existing audit (`agents/audit/`) are re-verified here as o
 | F-03 | SMSS read of uninitialized `ValueData` | `base/subsys/sm/server/sminit.c:1530-1565` | High | **Fixed** `[V]` | `ValueData = NULL;` now precedes the query (PR #17) |
 | F-04 | SMSS `wcslen` on unterminated REG_SZ | `sminit.c:1555-1560` | High | **Fixed** `[V]` | `CharCount-1` NUL forced before use |
 | F-05 | `OS=NEONT` breaks `%OS%==Windows_NT` consumers | `sminit.c:1565-1568`, `tools/x86/perl/bin/pl2bat.bat:3` | Med | **Open** `[V]` | Still emits `NEONT` when branding is on |
-| F-06 | ACPI `_OS` set to `NEONT` | `base/busdrv/acpi/driver/nt/amlisupp.c:32-36` | Med | **Open** `[V]` | Firmware-visible identity |
+| F-06 | ACPI `_OS` set to `NEONT` | `base/busdrv/acpi/driver/nt/amlisupp.c:32-36` | Med | **Fixed** `[V]` | `gpszOSName` is now unconditional `"Microsoft Windows NT"`; fixture `agents/test_ver004_acpi_os.py` |
 | F-07 | Multimedia version resources ignore `NEONT_BRANDING=0` | `multimedia/media/mmcaps2k/mmcaps.h:63-79` (+2 copies) | Low | **Open** `[V]` | Toggle is defined but product strings are unconditional |
 | F-08 | Transposed `memset` in UL Win9x samples | `inetsrv/iis/iisrearc/ul/win9x/src/test/{cmd/snd,cmd/rcv,chat/client,chat/server}` | Low | **Fixed** `[V]` | Sites now read `memset(&Overlapped, 0, sizeof(Overlapped))` (PR #15) |
 | F-09 | `snd` accepts lengths ≥ buffer size; `gets`/`atoi` unbounded | `…/test/cmd/snd/snd.c:65-70` | Low | **Open** `[V]` | `pBuffer[ulSize] = '\0'` with `ulSize == 2048` overflows; `gets` still used |
@@ -530,12 +531,18 @@ artifacts; CI runs the three existing checks on every change.
     grep every `%OS%` consumer in `tools/**/*.bat|cmd` and `*/prop.bat`; add a build-time check.
   - Acceptance: both branding modes produce `OS=Windows_NT`; `pl2bat.bat` takes the WinNT branch;
     `inetcore/outlookexpress/prop.bat` passes its platform check; a unit test asserts the value.
-- `[ ]` **P0 `VER-004`** — Keep ACPI `_OS` at `Microsoft Windows NT` (F-06).
+- `[x]` **P0 `VER-004`** — Keep ACPI `_OS` at `Microsoft Windows NT` (F-06).
   - Subtasks: revert `gpszOSName` to the compatibility string unconditionally; add an AML fixture
     test that compares `_OS` in both build modes; document that firmware identities are excluded
     from branding.
   - Acceptance: `_OS` identical in both modes; fixture passes; behaviour documented in
     `docs/compat/firmware-identity.md`.
+  - Done (2026-12-07): `gpszOSName` in `base/busdrv/acpi/driver/nt/amlisupp.c` is a single
+    unconditional `PSZ gpszOSName = "Microsoft Windows NT";` with no `NEONT_BRANDING` gate.
+    `python3 agents/test_ver004_acpi_os.py` passes (11/11): `gcc -E` of the definition with
+    `NEONT_BRANDING=0`, `=1` and unset yields one identical string, no `"NEONT"` literal remains,
+    and `amliapi.c` still builds `\_OS` from `gpszOSName`. Policy: `docs/compat/firmware-identity.md`.
+    The fixture is an extracted-code probe; build/boot proof is still owed by `BLD-002` / `TST-003`.
 - `[ ]` **P1 `VER-005`** — Fix multimedia product-name conditionals (F-07).
   - Subtasks: guard `APP_VERSION_PRODUCTNAME_RC` in `mmcaps2k/mmcaps.h`, `samples/mmcapsex/`,
     `samples/acmapp/acmapp.h` with `#if NEONT_BRANDING`, preserving arch suffixes.
@@ -2505,6 +2512,7 @@ out of scope in the ledger.
 | Date | Author | Change |
 | --- | --- | --- |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
+| 2026-12-07 | havaianasdestruido | `VER-004` → `[x]`, F-06 → **Fixed**. ACPI `_OS` (`gpszOSName` in `base/busdrv/acpi/driver/nt/amlisupp.c`) no longer depends on `NEONT_BRANDING`; it is unconditionally `"Microsoft Windows NT"`. Added fixture `agents/test_ver004_acpi_os.py` (compares `_OS` with `NEONT_BRANDING` 0/1/unset) and policy `docs/compat/firmware-identity.md`. Also corrected two cross-references that cited F-10 (license bug) for the `_OS` finding; they now cite F-06. |
 
 ### 13.1 Maintenance procedure
 

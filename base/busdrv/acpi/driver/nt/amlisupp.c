@@ -23,16 +23,15 @@ Environment:
 
 #include "pch.h"
 
-#ifndef NEONT_BRANDING
-#define NEONT_BRANDING 1
-#endif
-
-
-#if NEONT_BRANDING
-PSZ gpszOSName = "NEONT";
-#else
+//
+// Firmware-visible identity (PLAN.md VER-004 / F-06): the ACPI _OS string
+// must stay "Microsoft Windows NT" in every build mode. Firmware AML
+// (DSDT/SSDT) branches on this value, so branding it changes device
+// behaviour versus real NT 5.1 hardware. Display branding must never
+// flow into firmware identities (this definition was previously gated on
+// the display-branding macro). See docs/compat/firmware-identity.md.
+//
 PSZ gpszOSName = "Microsoft Windows NT";
-#endif
 
 
 #ifdef ALLOC_PRAGMA
