@@ -89,3 +89,60 @@ The GitHub Actions workflow regenerates and builds on pushes to `main` and manua
 ## Interpretation and scope
 
 The generator uses tree-sitter for C/C++ and Python's AST for Python. It does not preprocess C/C++, resolve symbols, execute tests, or analyze other languages. Headers use the C++ grammar; malformed/legacy code may be only partly parsed. A report lists parsing failures. Test candidates are call expressions in paths containing a test-related segment, matched by leaf name; overloads, macros, indirect calls and similarly named unrelated functions make these references incomplete or false positives. Hashes identify textual body differences only; they cannot establish behavioral equivalence or difference. No automated inventory can honestly explain every function's internal semantics or guarantee every test association in this tree. Inspect the linked files and build configurations, and run the relevant tests when those answers matter.
+
+## Recursive file tree
+
+The listing below shows the files and subdirectories in this directory (`tree /f`-style).
+
+```text
+documentation/
+├── scripts/
+│   └── generate.py
+├── site/
+│   ├── docs/
+│   │   ├── advapi32-api.md
+│   │   ├── architecture.md
+│   │   ├── build.md
+│   │   ├── com-rpc.md
+│   │   ├── driver-model.md
+│   │   ├── function-index.md
+│   │   ├── gdi32-api.md
+│   │   ├── glossary.md
+│   │   ├── interfaces.md
+│   │   ├── io-storage.md
+│   │   ├── kernel-objects.md
+│   │   ├── kernel.md
+│   │   ├── kernel32-file-api.md
+│   │   ├── kernel32-library-api.md
+│   │   ├── kernel32-memory-api.md
+│   │   ├── kernel32-process-api.md
+│   │   ├── native-api.md
+│   │   ├── networking.md
+│   │   ├── ntdll-api.md
+│   │   ├── overview.md
+│   │   ├── pe-loader.md
+│   │   ├── registry.md
+│   │   ├── security-directory.md
+│   │   ├── status-codes.md
+│   │   ├── structures.md
+│   │   ├── testing-debugging.md
+│   │   ├── user32-api.md
+│   │   ├── win32-shell.md
+│   │   ├── windows-api.md
+│   │   └── winsock-api.md
+│   ├── src/
+│   │   └── css/
+│   │       └── custom.css
+│   ├── static/
+│   │   └── .nojekyll
+│   ├── docusaurus.config.js
+│   ├── package-lock.json
+│   ├── package.json
+│   └── sidebars.js
+├── tests/
+│   └── test_generate.py
+├── .gitignore
+├── PR-REVIEW-48-49-50.md
+├── README.md
+└── requirements.txt
+```
