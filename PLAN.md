@@ -82,7 +82,7 @@ usability · `DX` developer experience · `TST` testing/validation · `REL` rele
 | 12 | Appendices | Dangling dirs, source map, external specs, release checklist, open questions |
 | 13 | Change log & maintenance | How to keep this document honest |
 
-**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 5 `[x]`, 467 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
+**Task-count snapshot (2026-12-07):** 472 scheduled tasks — 6 `[x]`, 466 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
 
 
 ---
@@ -319,7 +319,7 @@ Findings from the pre-existing audit (`agents/audit/`) are re-verified here as o
 
 | ID | Finding | Location | Sev | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| F-01 | `genbldno.pl` requires literal `/* NT */`; header now says `/* NEONT */` → build-number generation fails | `tools/genbldno.pl:74-82`, `public/sdk/inc/ntverp.h:31` | High | **Open** `[V]` | Reproduced: `perl tools/genbldno.pl` → `Failed to find a build number`, exit 1 |
+| F-01 | `genbldno.pl` requires literal `/* NT */`; header now says `/* NEONT */` → build-number generation fails | `tools/genbldno.pl` (`GetMacroNumber`), `public/sdk/inc/ntverp.h:31` | High | **Fixed** `[V]` | Parser now reads the `VER_PRODUCTBUILD`/`VER_PRODUCTBUILD_QFE` values by macro body (any `/* ... */` comment or none, any whitespace/CRLF); missing or non-numeric macros fail loudly on STDERR. Evidence: `perl tools/genbldno_test.pl` — 28/28 checks pass, real header yields 2600/1106 |
 | F-02 | `fdisk.dlg` appends `,-1,"static",...` after `#endif` in both branding modes → malformed CONTROL | `base/fs/utils/fdisk/fdisk.dlg:11-15` | Med | **Open** `[V]` | GCC preprocess shows first `CONTROL "NEONT"` lacks ID/class/geometry |
 | F-03 | SMSS read of uninitialized `ValueData` | `base/subsys/sm/server/sminit.c:1530-1565` | High | **Fixed** `[V]` | `ValueData = NULL;` now precedes the query (PR #17) |
 | F-04 | SMSS `wcslen` on unterminated REG_SZ | `sminit.c:1555-1560` | High | **Fixed** `[V]` | `CharCount-1` NUL forced before use |
@@ -540,11 +540,19 @@ artifacts; CI runs the three existing checks on every change.
   - Subtasks: guard `APP_VERSION_PRODUCTNAME_RC` in `mmcaps2k/mmcaps.h`, `samples/mmcapsex/`,
     `samples/acmapp/acmapp.h` with `#if NEONT_BRANDING`, preserving arch suffixes.
   - Acceptance: preprocessor snapshot test asserts both branches for _X86_/MIPS/Alpha/PPC/fallback.
-- `[ ]` **P0 `VER-006`** — Fix `genbldno.pl` (F-01).
+- `[x]` **P0 `VER-006`** — Fix `genbldno.pl` (F-01).
   - Subtasks: parse `#define VER_PRODUCTBUILD` by value, not by comment text; accept `/* NT */`
     and `/* NEONT */`; fail loudly on missing macro; add fixture headers.
   - Acceptance: `perl tools/genbldno.pl` exits 0 and yields `2600`/`1106`; fixtures cover both
     comment spellings, extra whitespace, and a malformed header.
+  - Evidence: `GetMacroNumber` in `tools/genbldno.pl` parses `VER_PRODUCTBUILD` and
+    `VER_PRODUCTBUILD_QFE` by value (word-boundary macro match, optional `/* ... */` comments,
+    any whitespace/CRLF); missing/non-numeric macros, a missing header, and a missing `SDXROOT`
+    fail loudly on STDERR with a non-zero exit. `perl tools/genbldno_test.pl` passes 28/28 checks
+    (real `published/sdk/inc/ntverp.h` → `BUILDNUMBER=2600`, `QFEBUILDNUMBER=1106`; NT and NEONT
+    spellings; whitespace + CRLF fixtures with distinct values 2601/1107; missing-build,
+    non-numeric-build, and missing-QFE fixtures). Fixtures: `tools/genbldno_fixtures/*.h`.
+    Permanent-suite registration remains `TST-021` scope.
 - `[ ]` **P1 `VER-007`** — Single source of truth for the product identity.
   - Subtasks: introduce one header (e.g. `public/sdk/inc/ntbrand.h`) consumed by resources, ACPI,
     SMSS, and the build scripts; eliminate the ~dozen ad-hoc `#ifndef NEONT_BRANDING` blocks.
@@ -2505,6 +2513,7 @@ out of scope in the ledger.
 | Date | Author | Change |
 | --- | --- | --- |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
+| 2026-12-07 | VER-006 fix | Closed `VER-006` (F-01): `tools/genbldno.pl` now parses `VER_PRODUCTBUILD`/`VER_PRODUCTBUILD_QFE` by macro value instead of requiring the literal `/* NT */` comment, fails loudly on missing/malformed macros, and uses portable path separators. Added `tools/genbldno_test.pl` (28 checks, all passing) + `tools/genbldno_fixtures/` headers. Task-count snapshot regenerated with `agents/plan_stats.py --write`. |
 
 ### 13.1 Maintenance procedure
 
