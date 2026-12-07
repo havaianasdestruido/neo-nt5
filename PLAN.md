@@ -1210,11 +1210,14 @@ call. This is the NT 5.1 equivalent of the "OneCore API" backport project.
 
 ### Phase 5.1 — The single most important fix
 
-- `[ ]` **P0 `API-001`** — Stop rejecting modern subsystem versions (F-31).
-  - Subtasks: `BasepIsImageVersionOk` (`base/win32/client/process.c:194-215`) must accept
-    subsystem versions up to the maximum the image loader can actually honour (start with 10.0);
-    also check `base/ntdll/ldrsnap.c` and any `MajorSubsystemVersion` gates; add a policy key to
-    restore strict behaviour; test both PE32 and PE32+.
+- `[~]` **P0 `API-001`** (implementation on `arena/fb6d9b24-neo-nt5`) — Stop rejecting modern subsystem versions (F-31).
+  - Subtasks: `BasepIsImageVersionOk` (`base/win32/client/process.c:194-215`) accepts
+    subsystem versions through 10.0 by default; `StrictSubsystemVersion` under
+    `HKLM\\System\\CurrentControlSet\\Control\\Session Manager\\AppCompatibility` restores
+    the prior OS-version ceiling. The `base/ntdll/ldrsnap.c` major-version checks are for
+    cross-architecture image handling (<= 3), not a subsystem-version ceiling.
+    **Outstanding:** build and test both PE32 and PE32+; prove the modern-MSVC `/SUBSYSTEM:6.0`
+    acceptance case.
   - Acceptance: a "hello world" built with a modern MSVC and `/SUBSYSTEM:6.0` runs on this OS;
     a deliberately corrupt subsystem version still fails; the compatibility DB can opt a binary
     back into strict mode.
@@ -2505,6 +2508,7 @@ out of scope in the ledger.
 | Date | Author | Change |
 | --- | --- | --- |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
+| 2026-12-07 | API-001 implementation pass | Raised `BasepIsImageVersionOk`'s default subsystem ceiling through 10.0, added the `StrictSubsystemVersion` compatibility policy, and clarified that the ntdll major-version checks are cross-architecture handling rather than ceiling gates. Marked API-001 in progress; PE32/PE32+ and `/SUBSYSTEM:6.0` runtime validation remain outstanding. |
 
 ### 13.1 Maintenance procedure
 

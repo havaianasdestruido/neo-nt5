@@ -196,6 +196,36 @@ BasepIsImageVersionOk(
     IN ULONG ImageMinorVersion
     )
 {
+    static LONG StrictSubsystemVersion = -1;
+    static const UNICODE_STRING KeyName = RTL_CONSTANT_STRING(
+        L"\\Registry\\MACHINE\\System\\CurrentControlSet\\Control\\Session Manager\\AppCompatibility");
+    static const UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"StrictSubsystemVersion");
+    static const OBJECT_ATTRIBUTES ObjectAttributes =
+        RTL_CONSTANT_OBJECT_ATTRIBUTES(&KeyName, OBJ_CASE_INSENSITIVE);
+    HANDLE KeyHandle;
+    BYTE ValueBuffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)];
+    PKEY_VALUE_PARTIAL_INFORMATION ValueInformation =
+        (PKEY_VALUE_PARTIAL_INFORMATION)ValueBuffer;
+    ULONG ResultLength;
+    NTSTATUS Status;
+
+    // Keep legacy compatibility by default; administrators can restore the
+    // historical OS-version ceiling with a REG_DWORD policy value of 1.
+    if (StrictSubsystemVersion == -1) {
+        StrictSubsystemVersion = 0;
+        Status = NtOpenKey(&KeyHandle, KEY_QUERY_VALUE, (POBJECT_ATTRIBUTES)&ObjectAttributes);
+        if (NT_SUCCESS(Status)) {
+            Status = NtQueryValueKey(KeyHandle, (PUNICODE_STRING)&ValueName,
+                                     KeyValuePartialInformation, ValueInformation,
+                                     sizeof(ValueBuffer), &ResultLength);
+            NtClose(KeyHandle);
+            if (NT_SUCCESS(Status) && ValueInformation->Type == REG_DWORD &&
+                ValueInformation->DataLength == sizeof(ULONG) &&
+                *((PULONG)ValueInformation->Data) != 0) {
+                StrictSubsystemVersion = 1;
+            }
+        }
+    }
     //
     // Make sure image is at least 3.10
     //
@@ -209,11 +239,14 @@ BasepIsImageVersionOk(
     // And not greater than what we are
     //
 
-    if ( ( ImageMajorVersion > USER_SHARED_DATA->NtMajorVersion ) ||
-         ( ImageMajorVersion == USER_SHARED_DATA->NtMajorVersion &&
-           ImageMinorVersion > USER_SHARED_DATA->NtMinorVersion
-         )
-       ) {
+    if (StrictSubsystemVersion) {
+        if ((ImageMajorVersion > USER_SHARED_DATA->NtMajorVersion) ||
+            (ImageMajorVersion == USER_SHARED_DATA->NtMajorVersion &&
+             ImageMinorVersion > USER_SHARED_DATA->NtMinorVersion)) {
+            return FALSE;
+        }
+    } else if (ImageMajorVersion > 10 ||
+               (ImageMajorVersion == 10 && ImageMinorVersion > 0)) {
         return FALSE;
         }
 
