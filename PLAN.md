@@ -525,7 +525,7 @@ artifacts; CI runs the three existing checks on every change.
 - `[x]` **P0 `VER-001`** — SMSS uninitialised `ValueData` (F-03). Fixed; regression test still
   required → `TST-021`.
 - `[x]` **P0 `VER-002`** — SMSS non-terminated REG_SZ (F-04). Fixed; regression test → `TST-021`.
-- `[ ]` **P0 `VER-003`** — Decouple `OS` environment variable from branding (F-05).
+- `[x]` **P0 `VER-003`** — Decouple `OS` environment variable from branding (F-05).
   - Subtasks: always write `OS=Windows_NT`; add `NEONT_BRAND` (or similar) for display only;
     grep every `%OS%` consumer in `tools/**/*.bat|cmd` and `*/prop.bat`; add a build-time check.
   - Acceptance: both branding modes produce `OS=Windows_NT`; `pl2bat.bat` takes the WinNT branch;
