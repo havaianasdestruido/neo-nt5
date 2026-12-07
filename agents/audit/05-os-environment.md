@@ -1,6 +1,6 @@
 # bug: default OS=NEONT breaks existing Windows_NT batch branches
 
-Status: **not published — repository Issues disabled**. Local finding A05.
+Status: **fixed in `arena/4c716a9b-neo-nt5` (VER-003)** — never published, because repository Issues are disabled. Local finding A05.
 
 ## Summary
 
@@ -73,14 +73,22 @@ Keep OS=Windows_NT independently of branding. Expose display branding through a 
 
 ## Acceptance criteria
 
-- [ ] Both branding build modes preserve the Windows_NT environment discriminator.
-- [ ] With more than nine arguments the Perl batch wrapper selects the NT forwarding branch.
-- [ ] Checked-in OS-gated batch scripts do not reject the branded OS.
+- [x] Both branding build modes preserve the Windows_NT environment discriminator.
+- [x] With more than nine arguments the Perl batch wrapper selects the NT forwarding branch.
+- [x] Checked-in OS-gated batch scripts do not reject the branded OS.
 
-## Verification limitations
+## Resolution (2026-12-07)
 
-No Windows build, installed OS, or original Microsoft compiler/resource compiler is available. Extracted-code results do not establish a complete product build or boot result. Branch outcomes are confirmed from literal producer/consumer values; cmd.exe was not executed.
+`base/subsys/sm/server/sminit.c`: `SmpCreateDynamicEnvironmentVariables` writes
+`OS=Windows_NT` unconditionally, before and independently of the optional `Branding`
+registry value. Branding, when present, is published only as the new display-only
+`NEONT_BRAND` variable and never as a platform discriminator; SMSS no longer defaults
+`NEONT_BRANDING` in either of its former copies.
 
-## Deduplication
+`tools/checkosbrand.pl` is the enforcement gate (`makefil0`: `check_os_brand`, and
+`.github/workflows/source-checks.yml`). It fails on the pre-fix `sminit.c` and passes on
+the fixed tree, and it rejects any future batch comparison of `%OS%` against a branded
+literal. The 42 in-tree `%OS%==` consumers needed no change: they already test
+`Windows_NT`, which the producer now emits again.
 
-Checked all available open/closed issue records, PRs #1/#2, their issue comments, review comments and reviews on 2026-10-16. No matching defect report found. PR #2 describes branding as a feature, not these failures. Discussions are disabled.
+Not verified: no Windows build, no boot, no `cmd.exe` execution in this sandbox.

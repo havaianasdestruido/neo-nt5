@@ -15,9 +15,9 @@ echobldmsg:
 
 cleanup: nuke_binaries
 
-clean: cleanup set_builddate set_buildnum DelPub all
+clean: cleanup set_builddate set_buildnum check_os_brand DelPub all
 
-quietclean: quiet_revert_public cleanup set_builddate set_buildnum DelPub all
+quietclean: quiet_revert_public cleanup set_builddate set_buildnum check_os_brand DelPub all
 
 set_builddate:
 !if !defined(BUILD_DATE_SET) || !exists($(BASEDIR)\__blddate__)
@@ -35,6 +35,14 @@ set_buildnum:
     @echo QfeNumber:
     @type $(BASEDIR)\__qfenum__
     binplace $(BASEDIR)\__qfenum__
+
+#
+# VER-003 gate: the OS environment variable is a platform contract
+# (OS=Windows_NT), never the display branding. Fail the build if any source
+# or batch file reintroduces the coupling.
+#
+check_os_brand:
+    @perl $(RAZZLETOOLPATH)\checkosbrand.pl $(BASEDIR)
 
 revert_public:
     -revert_public.cmd
