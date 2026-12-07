@@ -53,7 +53,7 @@ The highest-risk confirmed defects are:
 
 1. **Build break after the NEONT branding change**: `tools/genbldno.pl` no longer parses the version-header build number because it requires the literal `/* NT */` comment.
 2. **SMSS startup defects in the new Branding registry logic**: an uninitialized `ValueData` pointer on missing/error paths, plus an unbounded `wcslen` on REG_SZ data that may lack a NUL terminator.
-3. **Compatibility break**: default branding sets the process environment `OS=NEONT`, while many checked-in NT batch wrappers require `%OS%==Windows_NT`.
+3. **Compatibility break (fixed, A05/VER-003)**: default branding used to set the process environment `OS=NEONT` while many checked-in NT batch wrappers require `%OS%==Windows_NT`; `OS` is now always `Windows_NT` and branding moved to the display-only `NEONT_BRAND`.
 4. **Security/correctness defects in existing and modified code**: PPP CHAP user session-key zeroing clears only pointer-width bytes; WMI HTTP header failure returns success with uninitialized data; Terminal Services license insert failures are reported as success.
 5. **Resource/build/documentation defects**: malformed `fdisk.dlg` after the branding conditional, broken `NEONT_BRANDING=0` media resource fallback, transposed `memset`/buffer overflows in sample code, a NetMeeting codec one-shot flag bug, an incorrect Razzle switch in README, and plain-text product keys in README.
 

@@ -82,7 +82,7 @@ usability · `DX` developer experience · `TST` testing/validation · `REL` rele
 | 12 | Appendices | Dangling dirs, source map, external specs, release checklist, open questions |
 | 13 | Change log & maintenance | How to keep this document honest |
 
-**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 5 `[x]`, 467 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
+**Task-count snapshot (2026-12-07):** 472 scheduled tasks — 6 `[x]`, 466 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
 
 
 ---
@@ -248,8 +248,10 @@ workstream (`KRN-001`…`KRN-003`) — not as an assumption.
 
 ### 2.5 Security-relevant defaults that must change before any network exposure `[V]`
 
-- `OS=NEONT` is written to the process environment (`base/subsys/sm/server/sminit.c:1565-1568`),
-  breaking every `%OS%==Windows_NT` test in the tree and in third-party installers (F-09).
+- `OS=Windows_NT` is written to the process environment unconditionally
+  (`base/subsys/sm/server/sminit.c:1526-1551`); display branding is a separate, optional
+  `NEONT_BRAND` variable, so `%OS%==Windows_NT` tests in the tree and in third-party
+  installers keep working (F-05, fixed by `VER-003`).
 - ACPI `_OS` is `"NEONT"` (`base/busdrv/acpi/driver/nt/amlisupp.c:32-36`), changing firmware
   behaviour versus every real NT 5.1 machine (F-10).
 - Product keys are still published in `README.md:75-79` (F-33).
@@ -323,7 +325,7 @@ Findings from the pre-existing audit (`agents/audit/`) are re-verified here as o
 | F-02 | `fdisk.dlg` appends `,-1,"static",...` after `#endif` in both branding modes → malformed CONTROL | `base/fs/utils/fdisk/fdisk.dlg:11-15` | Med | **Open** `[V]` | GCC preprocess shows first `CONTROL "NEONT"` lacks ID/class/geometry |
 | F-03 | SMSS read of uninitialized `ValueData` | `base/subsys/sm/server/sminit.c:1530-1565` | High | **Fixed** `[V]` | `ValueData = NULL;` now precedes the query (PR #17) |
 | F-04 | SMSS `wcslen` on unterminated REG_SZ | `sminit.c:1555-1560` | High | **Fixed** `[V]` | `CharCount-1` NUL forced before use |
-| F-05 | `OS=NEONT` breaks `%OS%==Windows_NT` consumers | `sminit.c:1565-1568`, `tools/x86/perl/bin/pl2bat.bat:3` | Med | **Open** `[V]` | Still emits `NEONT` when branding is on |
+| F-05 | `OS=NEONT` breaks `%OS%==Windows_NT` consumers | `sminit.c:1565-1568`, `tools/x86/perl/bin/pl2bat.bat:3` | Med | **Fixed** `[V]` | `OS=Windows_NT` is now unconditional; branding moved to `NEONT_BRAND` (`sminit.c:1526-1551`). Enforced by `tools/checkosbrand.pl` in `makefil0` and `.github/workflows/source-checks.yml` (VER-003) |
 | F-06 | ACPI `_OS` set to `NEONT` | `base/busdrv/acpi/driver/nt/amlisupp.c:32-36` | Med | **Open** `[V]` | Firmware-visible identity |
 | F-07 | Multimedia version resources ignore `NEONT_BRANDING=0` | `multimedia/media/mmcaps2k/mmcaps.h:63-79` (+2 copies) | Low | **Open** `[V]` | Toggle is defined but product strings are unconditional |
 | F-08 | Transposed `memset` in UL Win9x samples | `inetsrv/iis/iisrearc/ul/win9x/src/test/{cmd/snd,cmd/rcv,chat/client,chat/server}` | Low | **Fixed** `[V]` | Sites now read `memset(&Overlapped, 0, sizeof(Overlapped))` (PR #15) |
@@ -525,11 +527,38 @@ artifacts; CI runs the three existing checks on every change.
 - `[x]` **P0 `VER-001`** — SMSS uninitialised `ValueData` (F-03). Fixed; regression test still
   required → `TST-021`.
 - `[x]` **P0 `VER-002`** — SMSS non-terminated REG_SZ (F-04). Fixed; regression test → `TST-021`.
-- `[ ]` **P0 `VER-003`** — Decouple `OS` environment variable from branding (F-05).
+- `[x]` **P0 `VER-003`** — Decouple `OS` environment variable from branding (F-05).
   - Subtasks: always write `OS=Windows_NT`; add `NEONT_BRAND` (or similar) for display only;
     grep every `%OS%` consumer in `tools/**/*.bat|cmd` and `*/prop.bat`; add a build-time check.
   - Acceptance: both branding modes produce `OS=Windows_NT`; `pl2bat.bat` takes the WinNT branch;
     `inetcore/outlookexpress/prop.bat` passes its platform check; a unit test asserts the value.
+  - **Done (2026-12-07).** `SmpCreateDynamicEnvironmentVariables` now writes
+    `OS=Windows_NT` unconditionally, before and independently of the optional `Branding`
+    value; that value is published only as the new, display-only `NEONT_BRAND` variable
+    and never defaults (`base/subsys/sm/server/sminit.c`). SMSS no longer defaults
+    `NEONT_BRANDING` at all — its two former copies of the toggle are gone.
+  - **Evidence:** `tools/checkosbrand.pl` (new) is the build-time gate required by the
+    subtasks. It fails on the pre-fix source of this branch
+    (`git show 8f0245450:base/subsys/sm/server/sminit.c` → three diagnostics: the OS
+    value still depends on `NEONT_BRANDING`; display branding is not published as
+    `NEONT_BRAND`; SMSS still branches on the toggle — exit 1) and passes on the fixed
+    tree: `checkosbrand: OS=Windows_NT contract holds (122744 sources, 2433 batch files
+    checked)`. It is wired into `makefil0` as `check_os_brand`, which `clean`/`quietclean`
+    run, and into `.github/workflows/source-checks.yml` for every push and pull request.
+  - **Behaviour check (extracted code, not a product build):** the edited function was
+    compiled with GCC against NT registry/heap stubs and run in both branding modes
+    (`-DNEONT_BRANDING=0` and `=1`) with the `Branding` value absent, present, and long.
+    `OS` was `Windows_NT` in all six runs with a write of 11 WCHARs; `NEONT_BRAND` was
+    written only when the registry value existed.
+  - **Batch consumers scanned, unchanged by design:** 42 checked-in `%OS%==` sites
+    (31 Perl wrappers incl. `tools/x86/perl/bin/pl2bat.bat`, `inetcore/outlookexpress/prop.bat`
+    and `proprset.bat`, the three `razbld.bat`, `mshtmenv*.bat`, `fusionsd.bat`,
+    `shell32/chkload.bat`, `sbsi/{per,pro}/silent.bat`, `setupiis.bat`). They compare
+    against `Windows_NT`/`WIN95` literals, so with the producer fixed they take their NT
+    branch again — exactly the acceptance criterion — without needing an edit.
+  - **Not verified here:** no Windows build, no boot, no `cl.exe`. The change is validated
+    by source inspection, the gate, and the batch/source sweep only; a boot-level check
+    belongs to `TST-021`/`TST-003`.
 - `[ ]` **P0 `VER-004`** — Keep ACPI `_OS` at `Microsoft Windows NT` (F-06).
   - Subtasks: revert `gpszOSName` to the compatibility string unconditionally; add an AML fixture
     test that compares `_OS` in both build modes; document that firmware identities are excluded
@@ -2170,7 +2199,7 @@ passes.
 ```text
 GOV-001 (legal) ──► REL-* (everything user-facing)
 BLD-001/002/003 (build truth) ──► every phase
-   ├─► VER-003/004/006 (identity + build number)
+   ├─► VER-003 (done) / VER-004/006 (identity + build number)
    ├─► API-001 (subsystem version) ──► API-010/011/020 (API layer) ──► APP-*
    ├─► SEC-010/011 (DEP/NX) ──► SEC-020/021 (ASLR/SEHOP) ──► SEC-030 (IL/UIPI) ──► browser sandbox
    ├─► CRY-001/002 (TLS 1.2) ──► NET-040 (HTTPS) ──► REL-011 (updates) ──► APP-*
@@ -2505,6 +2534,7 @@ out of scope in the ledger.
 | Date | Author | Change |
 | --- | --- | --- |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
+| 2026-12-07 | Agent (Arena) | `VER-003` closed and F-05 marked **Fixed**: SMSS writes `OS=Windows_NT` unconditionally and publishes display branding as the optional `NEONT_BRAND`; new gate `tools/checkosbrand.pl` wired into `makefil0` (`check_os_brand`) and `.github/workflows/source-checks.yml`; §2.5, §8.1 and `agents/audit/05-os-environment.md` updated. Not built or booted (no Windows toolchain in this sandbox). |
 
 ### 13.1 Maintenance procedure
 
