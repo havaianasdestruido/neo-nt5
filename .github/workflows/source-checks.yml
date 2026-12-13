@@ -1,0 +1,29 @@
+name: Source checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  os-identity:
+    name: OS=Windows_NT identity gate (VER-003)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Perl ships with the Ubuntu runner image.
+      - name: Verify the OS environment value carries no branding
+        run: perl tools/checkosbrand.pl .
+      - name: Verify the OS write itself
+        run: |
+          set -eu
+          # The OS value must be the unconditional platform token, and the
+          # display branding must live under its own variable name.
+          grep -F 'ValueData = L"Windows_NT";' base/subsys/sm/server/sminit.c
+          grep -F 'L"NEONT_BRAND"' base/subsys/sm/server/sminit.c
+          ! sed -n '/RtlInitUnicodeString( &ValueName, L"OS" )/,/NtSetValueKey/p' \
+              base/subsys/sm/server/sminit.c | grep -F NEONT_BRANDING

@@ -36,9 +36,12 @@ Revision History:
 
 #include "sfcfiles.h"
 
-#ifndef NEONT_BRANDING
-#define NEONT_BRANDING 1
-#endif
+//
+// The Session Manager no longer consumes the NEONT_BRANDING toggle at all: the
+// OS environment variable it writes is a platform contract (see
+// SmpCreateDynamicEnvironmentVariables) and display branding is published
+// separately, only when the optional "Branding" registry value is present.
+//
 
 void
 SmpDisplayString( char *s );
@@ -1524,8 +1527,35 @@ SmpCreateDynamicEnvironmentVariables(
         }
 
     //
-    // Software toggle: if a "Branding" value exists in this key, use it as the
-    // system-wide OS name; otherwise fall back to the build-time default.
+    // The OS environment variable is a machine-readable platform contract,
+    // not a display name: batch files throughout the tree (and a large amount
+    // of third-party software and installer logic) tests %OS% == "Windows_NT"
+    // to detect command-line extensions.  It must therefore never carry the
+    // product's display branding.
+    //
+    ValueData = L"Windows_NT";
+    RtlInitUnicodeString( &ValueName, L"OS" );
+    Status = NtSetValueKey( Key,
+                            &ValueName,
+                            0,
+                            REG_SZ,
+                            ValueData,
+                            (wcslen( ValueData ) + 1) * sizeof( WCHAR )
+                          );
+    if (!NT_SUCCESS( Status )) {
+        KdPrintEx((DPFLTR_SMSS_ID,
+                   DPFLTR_WARNING_LEVEL,
+                   "SMSS: Failed writing %wZ environment variable - %x\n",
+                   &ValueName,
+                   Status));
+
+        goto failexit;
+        }
+
+    //
+    // Software toggle: if a "Branding" value exists in this key, publish it as
+    // NEONT_BRAND.  It is display-only metadata for the shell and setup; no
+    // consumer may use it as an OS/platform discriminator (see VER-008).
     //
     {
         UNICODE_STRING BrandingValueName;
@@ -1562,36 +1592,30 @@ SmpCreateDynamicEnvironmentVariables(
             }
         }
 
-        if (ValueData == NULL) {
-#if NEONT_BRANDING
-            ValueData = L"NEONT";
-#else
-            ValueData = L"Windows_NT";
-#endif
+        // Only a real REG_SZ from the registry is published; there is no
+        // default value, because this variable is deliberately optional.
+        if (ValueData != NULL) {
+            RtlInitUnicodeString( &ValueName, L"NEONT_BRAND" );
+            BrandingStatus = NtSetValueKey( Key,
+                                            &ValueName,
+                                            0,
+                                            REG_SZ,
+                                            ValueData,
+                                            (wcslen( ValueData ) + 1) * sizeof( WCHAR )
+                                          );
+            if (!NT_SUCCESS( BrandingStatus )) {
+                KdPrintEx((DPFLTR_SMSS_ID,
+                           DPFLTR_WARNING_LEVEL,
+                           "SMSS: Failed writing %wZ environment variable - %x\n",
+                           &ValueName,
+                           BrandingStatus));
+            }
         }
-
-        RtlInitUnicodeString( &ValueName, L"OS" );
-        Status = NtSetValueKey( Key,
-                                &ValueName,
-                                0,
-                                REG_SZ,
-                                ValueData,
-                                (wcslen( ValueData ) + 1) * sizeof( WCHAR )
-                              );
 
         if (BrandingInfo != NULL) {
             RtlFreeHeap( RtlProcessHeap(), 0, BrandingInfo );
         }
     }
-    if (!NT_SUCCESS( Status )) {
-        KdPrintEx((DPFLTR_SMSS_ID,
-                   DPFLTR_WARNING_LEVEL,
-                   "SMSS: Failed writing %wZ environment variable - %x\n",
-                   &ValueName,
-                   Status));
-
-        goto failexit;
-        }
 
     RtlInitUnicodeString( &ValueName, L"PROCESSOR_ARCHITECTURE" );
     switch( ProcessorInfo.ProcessorArchitecture ) {
