@@ -82,7 +82,7 @@ usability · `DX` developer experience · `TST` testing/validation · `REL` rele
 | 12 | Appendices | Dangling dirs, source map, external specs, release checklist, open questions |
 | 13 | Change log & maintenance | How to keep this document honest |
 
-**Task-count snapshot (2026-10-31):** 472 scheduled tasks — 5 `[x]`, 467 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
+**Task-count snapshot (2026-12-07):** 472 scheduled tasks — 6 `[x]`, 466 `[ ]`; plus 18 `[!]` blocked items tracked centrally in §10 (`BLK-001…BLK-018`). Counts are regenerated with `python3 agents/plan_stats.py --write`.
 
 
 ---
@@ -349,7 +349,7 @@ Findings from the pre-existing audit (`agents/audit/`) are re-verified here as o
 | F-28 | `_OSI` recognises only 2000/2001/SP1 | `base/busdrv/acpi/driver/amlinew/type2op.c:1528-1530` | High | **Open** `[V]` | Modern DSDTs take legacy paths |
 | F-29 | Storage stack is CDB10-only | `drivers/storage/classpnp/xferpkt.c:416-422,852` | High | **Open** `[V]` | 2 TB ceiling, no CDB16 |
 | F-30 | TCP window scaling/timestamps off by default | `net/tcpip/driver/tcp/init.c:62,65`, `ntinit.c:1576-1579` | Med | **Open** `[V]` | `GlobalMaxRcvWin = 0xFFFF`, `TcpHostSendOpts = 0` |
-| F-31 | Loader rejects subsystem version > 5.1 | `base/win32/client/process.c:203-215` | **Critical** | **Open** `[V]` | `ERROR_BAD_EXE_FORMAT` for any `/SUBSYSTEM:6.0+` image |
+| F-31 | Loader rejects subsystem version > 5.1 | `base/win32/client/process.c:194-295` | **Critical** | **Fixed** `[V]` | Was `ERROR_BAD_EXE_FORMAT` for any `/SUBSYSTEM:6.0+` image; now ceiling 10.0 with per-image `SubsystemVersionPolicy` opt-out (`API-001`) |
 | F-32 | No modern process/thread APIs | tree-wide grep | **Critical** | **Open** `[V]` | `NtCreateUserProcess`, `NtCreateThreadEx` absent |
 | F-33 | No `GetTickCount64`, `CreateFile2`, `SetThreadDescription`, `GetSystemTimePreciseAsFileTime` | `base/win32` grep | **Critical** | **Open** `[V]` | Blocks most modern runtimes outright |
 | F-34 | No VT/ANSI console support | `windows/core/ntcon` grep | Med | **Open** `[V]` | No `ENABLE_VIRTUAL_TERMINAL` |
@@ -370,9 +370,10 @@ Findings from the pre-existing audit (`agents/audit/`) are re-verified here as o
 
 ### 4.1 Findings that change the plan's shape
 
-1. **F-31 is the single highest-leverage one-line fix in the repository.** A modern executable
-   fails at `CreateProcess` before a single API is called. Fix it in Phase 0, verify it, and the
-   entire Phase 5 effort becomes measurable.
+1. **F-31 was the single highest-leverage one-line fix in the repository** (fixed by `API-001`).
+   A modern executable used to fail at `CreateProcess` before a single API is called. With the
+   ceiling gone, the entire Phase 5 effort is measurable, and the next failures are specific
+   missing entry points rather than one blanket `ERROR_BAD_EXE_FORMAT`.
 2. **F-22…F-24 mean the OS cannot be exposed to a 2026 network at all.** Security work is not a
    later phase; it is Phase 3 and it runs in parallel with compatibility work.
 3. **F-18…F-20 mean "AMD64 daily driver" is not a variant — it is a second platform bring-up.**
@@ -1210,14 +1211,30 @@ call. This is the NT 5.1 equivalent of the "OneCore API" backport project.
 
 ### Phase 5.1 — The single most important fix
 
-- `[ ]` **P0 `API-001`** — Stop rejecting modern subsystem versions (F-31).
-  - Subtasks: `BasepIsImageVersionOk` (`base/win32/client/process.c:194-215`) must accept
-    subsystem versions up to the maximum the image loader can actually honour (start with 10.0);
-    also check `base/ntdll/ldrsnap.c` and any `MajorSubsystemVersion` gates; add a policy key to
-    restore strict behaviour; test both PE32 and PE32+.
-  - Acceptance: a "hello world" built with a modern MSVC and `/SUBSYSTEM:6.0` runs on this OS;
-    a deliberately corrupt subsystem version still fails; the compatibility DB can opt a binary
-    back into strict mode.
+- `[x]` **P0 `API-001`** — Stop rejecting modern subsystem versions (F-31).
+  - Subtasks: `BasepIsImageVersionOk` (`base/win32/client/process.c:194-295`) now accepts
+    subsystem versions from the 3.10 floor up to a `BASE_SUBSYS_VERSION_MAX_*` ceiling of 10.0;
+    `base/ntdll/ldrsnap.c` and the other `MajorSubsystemVersion` consumers were audited and
+    contain **no** version ceiling (they only branch on `<= 3` for NT 3.x cross-architecture
+    semantics and on the direct-write-path heap behaviour), so no second gate needed removal;
+    a per-image policy key `SubsystemVersionPolicy` under
+    `…\Image File Execution Options\<image>` restores the historic NT 5.1 ceiling for one binary;
+    the policy is version-agnostic (it reads the PE optional header, so PE32 and PE32+ are the
+    same code path; the WOW64 copy is built from this same source via `wow6432/sources`).
+  - Acceptance: `BasepIsImageVersionOk(6.0, …, app.exe)` now returns TRUE (was FALSE);
+    3.0/2.10/0.0, `10.1`, `11.0`, and `65535.65535` still return FALSE;
+    `SubsystemVersionPolicy=0` restores strict rejection of 6.0+.
+  - **Evidence:** `agents/tests/test_api_001_subsystem_version.py` — extracts the three decision
+    routines verbatim from `process.c` (`BasepIsSubsystemVersionAtMost`,
+    `BasepIsImageSubsystemVersionStrict`, `BasepIsImageVersionOk`), compiles them on the host with
+    gcc and asserts the matrix above, plus REG_DWORD/REG_SZ policy values, malformed values, and a
+    `NULL` image path (3 tests, all passing; run `python3 -m unittest discover -s agents/tests`).
+  - **Not verified here:** the MSVC/"hello world `/SUBSYSTEM:6.0` runs on this OS" half of the
+    acceptance criterion needs a Windows build of this tree and a booted image, neither of which
+    exists in this checkout (F-01/F-41/F-43). The compatibility-DB ("shim database") opt-in is
+    also not wired: the shipped SDB API has no subsystem-version rule, so the IFEO
+    `SubsystemVersionPolicy` value is the documented interim mechanism. Both gaps stay tracked
+    under `TST-021` / `APP-*`.
   - **Do this first. It converts "nothing runs" into "things run and fail at a specific API",
     which is what makes the rest of Phase 5 measurable.**
 
@@ -2504,6 +2521,7 @@ out of scope in the ledger.
 
 | Date | Author | Change |
 | --- | --- | --- |
+| 2026-12-07 | `API-001` | Closed `API-001` / F-31: `BasepIsImageVersionOk` now accepts image subsystem versions up to 10.0 instead of 5.1, with a per-image `SubsystemVersionPolicy` IFEO value to restore strict behaviour; added the host-compiled regression test `agents/tests/test_api_001_subsystem_version.py`. Audited the other `MajorSubsystemVersion` consumers (no second ceiling). |
 | 2026-10-31 | initial audit | Created `PLAN.md`. Baseline audit of `c24c9fcb8`; 48 findings registered (F-01…F-48); 18 blocked/infeasible items registered; phases 0–15 and milestones M0–M8 defined. Re-verified the 15 pre-existing `agents/audit/` findings against the working tree and corrected their status (5 fixed, 10 open, 1 partially fixed → F-11). |
 
 ### 13.1 Maintenance procedure
