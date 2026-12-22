@@ -102,6 +102,27 @@ class GeneratorTests(unittest.TestCase):
             self.assertIn('int alpha(int x)', text)
             self.assertIn('2 of the 2 entries on this page are in that state', text)
 
+    def test_generated_pages_have_absolute_canonicals(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'repo'
+            (root / 'src').mkdir(parents=True)
+            (root / 'src' / 'foo.c').write_text('int foo(void) { return 1; }\n')
+            out = Path(temp) / 'out'
+            original_root = g.ROOT
+            g.ROOT = root
+            try:
+                g.generate(out, ['src/foo.c'], 'abc')
+            finally:
+                g.ROOT = original_root
+
+            index = (out / 'index.html').read_text()
+            self.assertIn('<link rel="canonical" href="https://pato.is-a.dev/neo-nt5/reference/">', index)
+            for page in out.glob('*.html'):
+                self.assertIn('<link rel="canonical" href="https://pato.is-a.dev/neo-nt5/reference/', page.read_text(), page.name)
+            bucket = (out / 'src-0001.html').read_text()
+            self.assertIn('href="https://pato.is-a.dev/neo-nt5/reference/src-0001.html"', bucket)
+            self.assertIn('href="https://pato.is-a.dev/neo-nt5/reference/">Function index</a>', bucket)
+
     def test_faq_snippet_cannot_break_the_code_block(self):
         # HTML metacharacters in a captured signature must be escaped, not emitted raw.
         block = g.code_block('int a<b(int x)')
