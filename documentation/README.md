@@ -56,7 +56,11 @@ Generated pages are plain static HTML under `site/static/reference/` (`index.htm
 bucket pages like `base-0001.html`, and `coverage.html`). They are copied verbatim into the
 published site and are *not* Docusaurus documents, so they do not appear in the sidebar and do
 not go through webpack — the full index would otherwise exhaust Node's heap during
-`docusaurus build` (over a million definitions across ~3600 pages).
+`docusaurus build` (over a million definitions across ~3600 pages). The generator gives each page
+an absolute canonical URL on `https://pato.is-a.dev/neo-nt5/`; the index canonical is the directory
+URL `/reference/`. The Docusaurus sitemap plugin adds every generated HTML page to the site's
+`sitemap.xml`, including the directory-form index URL. Keep the configured base path as
+`/neo-nt5/`: this is a project site on a custom domain, not a site at the domain root.
 
 Rules that keep the guide pages honest:
 

@@ -232,7 +232,7 @@ path.startswith(('documentation/', 'agents/'))             # True -> skipped
 # a macro-generated function may not parse as one either
 ```
 
-Check the <a href="reference/coverage.html">coverage report</a> first: if the file is listed there, it was attempted
+Check the <a href="https://pato.is-a.dev/neo-nt5/reference/coverage.html">coverage report</a> first: if the file is listed there, it was attempted
 and partly failed. If it is absent from both the index and the coverage report, it was never
 eligible.
 
