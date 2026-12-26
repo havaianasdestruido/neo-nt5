@@ -121,6 +121,14 @@ class GeneratorTests(unittest.TestCase):
                 self.assertIn('<link rel="canonical" href="https://pato.is-a.dev/neo-nt5/reference/', page.read_text(), page.name)
             bucket = (out / 'src-0001.html').read_text()
             self.assertIn('href="https://pato.is-a.dev/neo-nt5/reference/src-0001.html"', bucket)
+            self.assertIn('<meta property="og:url" content="https://pato.is-a.dev/neo-nt5/reference/src-0001.html">', bucket)
+            self.assertIn('<meta name="description" content="Function definitions extracted from '
+                          'C, C++ and Python files under src/ (page 1): 1 definitions with source links, '
+                          'signatures and test evidence.">', bucket)
+            self.assertIn('<meta property="og:url" content="https://pato.is-a.dev/neo-nt5/reference/">', index)
+            for page in out.glob('*.html'):
+                self.assertIn('<meta name="description" content="', page.read_text(), page.name)
+                self.assertIn('<meta property="og:url" content="https://pato.is-a.dev/neo-nt5/reference/', page.read_text(), page.name)
             self.assertIn('href="https://pato.is-a.dev/neo-nt5/reference/">Function index</a>', bucket)
 
     def test_faq_snippet_cannot_break_the_code_block(self):
