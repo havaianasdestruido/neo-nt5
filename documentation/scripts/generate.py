@@ -139,16 +139,26 @@ CSS = (
 )
 
 
-def render_page(title, body, canonical):
+def render_page(title, body, canonical, description):
     """Wrap body HTML in a standalone page with its absolute canonical URL.
 
     Reference pages are plain static HTML copied verbatim by Docusaurus, so they
-    must not depend on the site theme.
+    must not depend on the site theme. The description is derived by the caller
+    from the page's own extracted data; it is whitespace-collapsed and capped
+    at 160 characters here so no page can emit an over-long meta description.
+    og:url mirrors the canonical URL exactly.
     """
+    description = ' '.join(str(description).split())
+    if len(description) > 160:
+        description = description[:160].rsplit(' ', 1)[0].rstrip(' ,;:') + '…'
     return (
         '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f'<link rel="canonical" href="{esc(canonical)}">\n'
+        f'<meta name="description" content="{esc(description)}">\n'
+        f'<meta property="og:title" content="{esc(title)} | NEONT 5 function index">\n'
+        f'<meta property="og:description" content="{esc(description)}">\n'
+        f'<meta property="og:url" content="{esc(canonical)}">\n'
         f'<title>{esc(title)} | NEONT 5 function index</title>\n'
         f'<style>{CSS}</style>\n</head>\n<body>\n'
         '<nav><a href="../">Guides</a> &middot; <a href="https://pato.is-a.dev/neo-nt5/reference/">Function index</a>'
@@ -333,7 +343,10 @@ def generate(output, paths, revision):
                 part += 1
                 filename = f'{bucket.lower()}-{part:04d}.html'
                 title = f'{bucket} functions · {part}'
-                (output / filename).write_text(render_page(title, '\n'.join(page) + '\n' + page_faq(bucket, part, stats), reference_url(filename)), encoding='utf-8')
+                description = (f"Function definitions extracted from C, C++ and Python files under "
+                               f"{bucket}/ (page {part}): {stats['count']} definitions with source links, "
+                               f"signatures and test evidence.")
+                (output / filename).write_text(render_page(title, '\n'.join(page) + '\n' + page_faq(bucket, part, stats), reference_url(filename), description), encoding='utf-8')
                 pages.append((title, filename))
                 page = []
                 stats = {'count': 0, 'variants': 0, 'tests': 0, 'first': None}
@@ -371,7 +384,9 @@ def generate(output, paths, revision):
                    'control flow, configuration and actual test assertions.</p>\n'
                    '<h2>Browse</h2>\n<ul>\n' + ''.join(f'<li><a href="{esc(filename)}">{esc(title)}</a></li>\n' for title, filename in pages) + '</ul>\n' +
                    index_faq(scanned, total, calls_count, len(errors), len(failed), len(pages), revision))
-        (output / 'index.html').write_text(render_page('Generated function index', summary, reference_url('index.html')), encoding='utf-8')
+        index_description = (f'Generated index of {total:,} function definitions extracted from {scanned:,} '
+                             f'tracked C, C++ and Python files in NEONT 5, with source links and signatures.')
+        (output / 'index.html').write_text(render_page('Generated function index', summary, reference_url('index.html'), index_description), encoding='utf-8')
         report = ('<p>C/C++ parse errors may still yield partial results. Python syntax errors yield no '
                   'results. Headers are parsed as C++. Only C, C++ and Python definitions are indexed; '
                   'assembly, scripts and other languages are not. Preprocessing, generated code, '
@@ -381,7 +396,9 @@ def generate(output, paths, revision):
         report += '<h2>C/C++ files with parse errors</h2>\n<ul>\n' + (''.join(f'<li><a href="{esc(REPO)}/blob/{quote(revision, safe="")}/{quote(p, safe="/")}">{inline(p)}</a></li>\n' for p in errors) or '<li>None.</li>\n') + '</ul>\n'
         report += '<h2>Files that could not be parsed</h2>\n<ul>\n' + (''.join(f'<li>{inline(p)}: {inline(e)}</li>\n' for p,e in failed) or '<li>None.</li>\n') + '</ul>\n'
         report += coverage_faq(len(errors), len(failed))
-        (output / 'coverage.html').write_text(render_page('Extraction coverage', report, reference_url('coverage.html')), encoding='utf-8')
+        coverage_description = ('Coverage report for the generated NEONT 5 function index: parse errors, '
+                                'unparseable files, and what the syntactic extraction does not cover.')
+        (output / 'coverage.html').write_text(render_page('Extraction coverage', report, reference_url('coverage.html'), coverage_description), encoding='utf-8')
         print(f'Scanned {scanned} files, {total} definitions, {calls_count} test calls, {len(errors)} partial parses, {len(failed)} failures; wrote {len(pages)} pages.')
 
 
